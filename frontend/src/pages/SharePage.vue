@@ -27,7 +27,7 @@
           </div>
         </div>
       </header>
-      <div class="mx-auto w-full max-w-full sm:max-w-[768px] sm:min-w-[390px] flex flex-col flex-1">
+      <div class="mx-auto w-full max-w-full sm:max-w-[900px] sm:min-w-[390px] flex flex-col flex-1">
         <div class="flex flex-col w-full gap-[12px] pb-[80px] pt-[12px] flex-1 overflow-y-auto">
           <ChatMessage v-for="(message, index) in messages" :key="index" :message="message"
             :hideHeader="isConsecutiveAssistant(messages, index)"
@@ -38,7 +38,7 @@
           <div v-else-if="isLoading" aria-hidden="true" class="h-5 invisible" />
         </div>
 
-        <div class="sticky bottom-0 max-w-[800px] mx-auto w-full pb-3 flex flex-col gap-2 px-3 pt-2.5 sm:pt-0">
+        <div class="sticky bottom-0 max-w-[900px] mx-auto w-full pb-3 flex flex-col gap-2 px-3 pt-2.5 sm:pt-0">
           <button @click="handleFollow" v-if="!follow"
             class="flex items-center justify-center w-[36px] h-[36px] rounded-full bg-[var(--background-white-main)] hover:bg-[var(--background-gray-main)] clickable border border-[var(--border-main)] shadow-[0px_5px_16px_0px_var(--shadow-S),0px_0px_1.25px_0px_var(--shadow-S)] absolute -top-20 left-1/2 -translate-x-1/2">
             <ArrowDown class="text-[var(--icon-primary)]" :size="20" />
@@ -132,6 +132,7 @@ const createInitialState = () => ({
   lastTool: undefined as ToolContent | undefined,
   lastEventId: undefined as string | undefined,
   attachments: [] as FileInfo[],
+  seenEventIds: new Set<string>() as Set<string>,
   showReplayOverlay: false,
   countdown: 3,
   jumpToEnd: false,
@@ -153,6 +154,7 @@ const {
   lastNoMessageTool,
   lastTool,
   lastEventId,
+  seenEventIds,
   showReplayOverlay,
   countdown,
   jumpToEnd,
@@ -207,7 +209,7 @@ const showThinking = computed(() => {
 
 // Shared agent event -> message list conversion
 const { handleEvent } = useAgentEvents(
-  { messages, title, plan, lastEventId, lastTool, lastNoMessageTool },
+  { messages, title, plan, lastEventId, lastTool, lastNoMessageTool, seenEventIds },
   {
     onToolActivity: (tool: ToolContent) => {
       // Official: Computer closed by default; only follow tools if already open.
@@ -234,6 +236,12 @@ const resetState = () => {
   Object.assign(state, createInitialState());
 };
 
+/**
+ * Replay/restore generation guard: a slow fetch or a late restore loop must
+ * never append events on top of a newer replay (duplicate content).
+ */
+let streamSeq = 0;
+
 const replay = async () => {
   if (!sessionId.value) {
     showErrorToast(t('Session not found'));
@@ -241,19 +249,32 @@ const replay = async () => {
   }
   hideFilePreviewer();
   computerPanel.value?.hideComputerPanel();
+  const jumpToEndIntent = jumpToEnd.value;
   resetState();
   sessionId.value = String(router.currentRoute.value.params.sessionId) as string;
-  const session = await agentApi.getSharedSession(sessionId.value);
-  realTime.value = true;
-  isLoading.value = true;
-  for (const event of session.events) {
-    if (!jumpToEnd.value) {
-      await new Promise(resolve => setTimeout(resolve, 300));
+  jumpToEnd.value = jumpToEndIntent;
+  const run = ++streamSeq;
+  try {
+    const session = await agentApi.getSharedSession(sessionId.value);
+    if (run !== streamSeq) return;
+    realTime.value = true;
+    isLoading.value = true;
+    for (const event of session.events) {
+      if (run !== streamSeq) return;
+      if (!jumpToEnd.value) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      handleEvent(event);
     }
-    handleEvent(event);
+  } catch (error) {
+    console.error('Replay failed:', error);
+    showErrorToast(t('Failed to load session'));
+  } finally {
+    if (run === streamSeq) {
+      isLoading.value = false;
+      replayCompleted.value = true;
+    }
   }
-  isLoading.value = false;
-  replayCompleted.value = true;
 }
 
 const restoreSession = async () => {
@@ -261,12 +282,24 @@ const restoreSession = async () => {
     showErrorToast(t('Session not found'));
     return;
   }
-  const session = await agentApi.getSharedSession(sessionId.value);
+  const sid = sessionId.value;
+  const run = ++streamSeq;
+  let session: Awaited<ReturnType<typeof agentApi.getSharedSession>>;
+  try {
+    session = await agentApi.getSharedSession(sid);
+  } catch (error) {
+    console.error('Failed to load shared session:', error);
+    showErrorToast(t('Failed to load session'));
+    return;
+  }
+  if (run !== streamSeq || sessionId.value !== sid) return;
   realTime.value = false;
   follow.value = false; // Prevent auto-scrolling during restoration
   for (const event of session.events) {
+    if (run !== streamSeq) return;
     handleEvent(event);
   }
+  if (run !== streamSeq) return;
   realTime.value = true;
 }
 

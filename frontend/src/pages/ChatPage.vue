@@ -150,8 +150,9 @@
         </div>
       </div>
 
-      <!-- Official message column (CDP session detail): px-[24px] sm:max-w-[810px] sm:min-w-[360px] -->
-      <div class="mx-auto w-full max-w-full px-[24px] sm:max-w-[810px] sm:min-w-[360px] flex flex-col flex-1">
+      <!-- Official message column (CDP session detail): px-[24px] sm:max-w-[810px] sm:min-w-[360px]
+           Widened per user request: full-bleed feel (16px mobile padding, 900px desktop cap). -->
+      <div class="mx-auto w-full max-w-full px-[16px] sm:px-[24px] sm:max-w-[900px] sm:min-w-[360px] flex flex-col flex-1">
         <div class="flex flex-col w-full gap-[12px] pb-[80px] pt-[12px] flex-1 overflow-y-auto">
           <ChatMessage v-for="(message, index) in messages" :key="index" :message="message"
             :hideHeader="isConsecutiveAssistant(messages, index)"
@@ -251,6 +252,7 @@ const createInitialState = () => ({
   lastEventId: undefined as string | undefined,
   cancelCurrentChat: null as (() => void) | null,
   attachments: [] as FileInfo[],
+  seenEventIds: new Set<string>() as Set<string>,
   shareMode: 'private' as 'private' | 'public', // Default to private mode
   linkCopied: false,
   sharingLoading: false // Loading state for share operations
@@ -273,6 +275,7 @@ const {
   lastEventId,
   cancelCurrentChat,
   attachments,
+  seenEventIds,
   shareMode,
   linkCopied,
   sharingLoading
@@ -389,7 +392,7 @@ const isAssistantLastBeforeUser = (index: number) =>
 
 // Shared agent event -> message list conversion
 const { handleEvent: handleAgentEvent } = useAgentEvents(
-  { messages, title, plan, lastEventId, lastTool, lastNoMessageTool },
+  { messages, title, plan, lastEventId, lastTool, lastNoMessageTool, seenEventIds },
   {
     onToolActivity: (tool: ToolContent) => {
       // Official: Computer closed by default; only follow live tools if already open.
@@ -556,13 +559,26 @@ const restoreSession = async () => {
     showErrorToast(t('Session not found'));
     return;
   }
-  const session = await agentApi.getSession(sessionId.value);
+  // Guard against session-switch races: a slow fetch for session A must not
+  // append A's events into session B's list after the user navigated away.
+  const sid = sessionId.value;
+  let session: Awaited<ReturnType<typeof agentApi.getSession>>;
+  try {
+    session = await agentApi.getSession(sid);
+  } catch (error) {
+    console.error('Failed to load session:', error);
+    if (sessionId.value === sid) showErrorToast(t('Failed to load session'));
+    return;
+  }
+  if (sessionId.value !== sid) return;
   applySessionMeta(session);
   realTime.value = false;
   hydrateFromSessionStatus(session.status);
   for (const event of session.events) {
+    if (sessionId.value !== sid) return;
     handleAgentEvent(event);
   }
+  if (sessionId.value !== sid) return;
   realTime.value = true;
 
   // Always join the chat channel (status_update + idle Mongo catch-up).
@@ -572,6 +588,7 @@ const restoreSession = async () => {
     cancelCurrentChat.value = null;
   }
   try {
+    if (sessionId.value !== sid) return;
     if (session.status === SessionStatus.RUNNING) {
       noteOptimisticRun();
       cancelCurrentChat.value = await agentApi.chatWithSession(

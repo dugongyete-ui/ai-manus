@@ -3,7 +3,7 @@
  * Protocol v2: envelope (id/timestamp/version), awaitable control frames,
  * status_update, error codes — aligned with official Manus control plane.
  */
-import { BASE_URL } from './client';
+import { buildWsUrl } from './client';
 import type { AgentEvent, AgentStatus, StatusUpdateEventData } from '../types/event';
 import type { ChatAttachment } from './agent';
 
@@ -53,7 +53,7 @@ class ChatWebSocket {
   private joinedSessionId: string | null = null;
   private pendingJoin: { sessionId: string; lastEventId?: string } | null = null;
   private handlers = new Map<string, SessionHandlers>();
-  private readyWaiters: Array<() => void> = [];
+  private readyWaiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
   private pendingRequests = new Map<string, PendingRequest>();
   /** Connection generation — regenerated on each (re)connect */
   private connId = shortUID();
@@ -64,13 +64,26 @@ class ChatWebSocket {
       return;
     }
 
-    const wsBase = BASE_URL.replace(/^http/, 'ws');
-    this.ws = new WebSocket(`${wsBase}/ws/chat`);
+    // Pre-login / token absent: opening a token-less WS gets 403'd by the
+    // server, which would spin an endless reconnect loop. Quietly retry
+    // later instead (no error events emitted to the UI for this case).
+    if (!localStorage.getItem('access_token')) {
+      this.scheduleTokenRetry();
+      return;
+    }
+
+    // Real connect — cancel any pending token-retry timer.
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+
+    this.ws = new WebSocket(buildWsUrl('/ws/chat'));
 
     this.ws.onopen = () => {
       this.reconnectDelay = 1000;
       this.connId = shortUID();
-      this.readyWaiters.splice(0).forEach(resolve => resolve());
+      this.readyWaiters.splice(0).forEach(waiter => waiter.resolve());
       // Re-join after reconnect
       const target = this.pendingJoin || (this.joinedSessionId
         ? { sessionId: this.joinedSessionId }
@@ -94,6 +107,8 @@ class ChatWebSocket {
     this.ws.onclose = () => {
       this.ws = null;
       this.joinedSessionId = null;
+      // Anyone still waiting for the socket to open must not hang forever.
+      this.readyWaiters.splice(0).forEach(waiter => waiter.reject(new Error('WebSocket closed')));
       this.failAllPending('WebSocket closed');
       if (this.closed) return;
       this.scheduleReconnect();
@@ -107,9 +122,19 @@ class ChatWebSocket {
   private scheduleReconnect() {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null; // clear stale id so guards see "no timer pending"
       this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30000);
       this.connect();
     }, this.reconnectDelay);
+  }
+
+  /** Retry connect after a delay while no access token is available. */
+  private scheduleTokenRetry() {
+    if (this.reconnectTimer) return; // retry already scheduled — don't stack timers
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connect();
+    }, 5000);
   }
 
   private failAllPending(reason: string) {
@@ -120,11 +145,16 @@ class ChatWebSocket {
     }
   }
 
+  private failReadyWaiters(reason: string) {
+    this.readyWaiters.splice(0).forEach(waiter => waiter.reject(new Error(reason)));
+  }
+
   private async waitReady(): Promise<void> {
     this.connect();
     if (this.ws?.readyState === WebSocket.OPEN) return;
-    await new Promise<void>((resolve) => {
-      this.readyWaiters.push(resolve);
+    if (this.closed) throw new Error('WebSocket destroyed');
+    await new Promise<void>((resolve, reject) => {
+      this.readyWaiters.push({ resolve, reject });
     });
   }
 
@@ -346,6 +376,7 @@ class ChatWebSocket {
   destroy() {
     this.closed = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.failReadyWaiters('WebSocket destroyed');
     this.failAllPending('WebSocket destroyed');
     this.handlers.clear();
     this.ws?.close();

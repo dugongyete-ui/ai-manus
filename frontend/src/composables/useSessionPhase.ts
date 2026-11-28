@@ -60,7 +60,7 @@ export function useSessionPhase(options?: { messages?: Ref<Message[]> }) {
     } else if (agentStatus === 'error') {
       isBusy.value = false
       if (phase.value === 'running' || phase.value === 'pending') {
-        phase.value = 'completed'
+        phase.value = 'error'
       }
     } else {
       isBusy.value = false
@@ -82,7 +82,7 @@ export function useSessionPhase(options?: { messages?: Ref<Message[]> }) {
     } else {
       isBusy.value = false
       if (phase.value === 'running' || phase.value === 'pending') {
-        phase.value = 'completed'
+        phase.value = 'error'
       }
     }
   }

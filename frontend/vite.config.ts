@@ -20,6 +20,9 @@ export default defineConfig({
   server: {
     host: true,
     port: 5173,
+    // Allow any Host header (preview gateways / tunnels like *.fcapp.run).
+    // Dev server only; production nginx does not need this.
+    allowedHosts: true,
     ...(process.env.BACKEND_URL && {
       proxy: {
         '/api': {

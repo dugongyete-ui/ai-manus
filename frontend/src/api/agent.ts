@@ -1,5 +1,5 @@
 // Backend API service
-import { apiClient, ApiResponse, BASE_URL } from './client';
+import { apiClient, ApiResponse, buildWsUrl } from './client';
 import { AgentEvent } from '../types/event';
 import type { AgentStatus } from '../types/event';
 import { CreateSessionResponse, GetSessionResponse, ShellViewResponse, FileViewResponse, ListSessionResponse, ListSessionItem, ShareSessionResponse, SharedSessionResponse } from '../types/response';
@@ -42,9 +42,7 @@ export function connectSessionsListWS(handlers: {
   onError?: (error: Event) => void;
   onClose?: () => void;
 }): () => void {
-  const wsBase = BASE_URL.replace(/^http/, 'ws');
-  // Browser Cookie auth (B1); no ?token=
-  const url = `${wsBase}/ws/sessions`;
+  // Cookie auth (B1) with ?token= fallback for cross-site preview iframes.
   let closed = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectDelay = 1000;
@@ -59,7 +57,23 @@ export function connectSessionsListWS(handlers: {
 
   const connect = () => {
     if (closed) return;
-    ws = new WebSocket(url);
+    // Token absent (pre-login): opening a token-less WS gets 403'd by the
+    // server, which would spin an endless reconnect loop. Quietly retry in
+    // 5s instead (no error events emitted to the UI for this case).
+    if (!localStorage.getItem('access_token')) {
+      if (!reconnectTimer) {
+        reconnectTimer = setTimeout(() => {
+          reconnectTimer = null;
+          connect();
+        }, 5000);
+      }
+      return;
+    }
+    // Real connect — cancel any pending token-retry timer.
+    clearTimer();
+    // Rebuild the URL per attempt so a token that appears after mount
+    // (e.g. right after login) is picked up.
+    ws = new WebSocket(buildWsUrl('/ws/sessions'));
     ws.onopen = () => {
       reconnectDelay = 1000;
     };
@@ -80,6 +94,7 @@ export function connectSessionsListWS(handlers: {
       if (closed) return;
       clearTimer();
       reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
         connect();
       }, reconnectDelay);
@@ -162,11 +177,11 @@ export async function stopSession(sessionId: string): Promise<void> {
 }
 
 /**
- * VNC WebSocket URL — Cookie / Bearer auth (same as /ws/*). No signed URL.
+ * VNC WebSocket URL — Cookie / Bearer auth, plus ?token= fallback (same as
+ * /ws/*). No signed URL.
  */
 export const getVNCUrl = (sessionId: string): string => {
-  const wsBase = BASE_URL.replace(/^http/, 'ws');
-  return `${wsBase}/ws/vnc/${sessionId}`;
+  return buildWsUrl(`/ws/vnc/${sessionId}`);
 };
 
 /**

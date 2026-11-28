@@ -223,4 +223,17 @@ apiClient.interceptors.response.use(
     return Promise.reject(apiError);
   }
 );
+
+/**
+ * Build a WebSocket URL with the session token attached as ?token=.
+ * Browsers cannot send Authorization headers on WebSocket handshakes, and
+ * HttpOnly cookies may be unavailable in cross-site preview iframes, so the
+ * opaque session id (same value as the session_id cookie) is passed explicitly.
+ */
+export function buildWsUrl(path: string): string {
+  const wsBase = BASE_URL.replace(/^http/, 'ws');
+  const token = localStorage.getItem('access_token');
+  const query = token ? `?token=${encodeURIComponent(token)}` : '';
+  return `${wsBase}${path}${query}`;
+}
  

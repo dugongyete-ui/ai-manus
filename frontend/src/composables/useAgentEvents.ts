@@ -24,6 +24,12 @@ export interface AgentEventState {
   lastEventId: Ref<string | undefined>;
   lastTool: Ref<ToolContent | undefined>;
   lastNoMessageTool: Ref<ToolContent | undefined>;
+  /**
+   * Ids of stream events already applied to `messages` (dedup guard).
+   * Reconnect replays from the join cursor; without this, re-delivered
+   * events duplicate turns/steps/tools in the live list.
+   */
+  seenEventIds?: Ref<Set<string>>;
 }
 
 export interface AgentEventOptions {
@@ -38,7 +44,7 @@ export interface AgentEventOptions {
  * Used by both ChatPage (live chat) and SharePage (replay).
  */
 export function useAgentEvents(state: AgentEventState, options: AgentEventOptions = {}) {
-  const { messages, title, plan, lastEventId, lastTool, lastNoMessageTool } = state;
+  const { messages, title, plan, lastEventId, lastTool, lastNoMessageTool, seenEventIds } = state;
 
   const getLastStep = (): StepContent | undefined => {
     return messages.value.filter(message => message.type === 'step').pop()?.content as StepContent;
@@ -215,6 +221,13 @@ export function useAgentEvents(state: AgentEventState, options: AgentEventOption
       || event.event === 'file_update'
     ) {
       return;
+    }
+    // Dedup: WS reconnect re-delivers events after the join cursor.
+    const eventId = (event.data as { event_id?: string } | undefined)?.event_id;
+    const seen = seenEventIds?.value;
+    if (eventId && seen) {
+      if (seen.has(eventId)) return;
+      seen.add(eventId);
     }
     if (event.event === 'message') {
       handleMessageEvent(event.data as MessageEventData);

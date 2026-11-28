@@ -156,9 +156,9 @@
                         @click="handleToolClick(item.tool)"
                       />
                       <div v-else class="flex flex-col gap-2 w-full">
-                        <p class="text-[var(--text-secondary)] text-[14px] u-break-words whitespace-pre-wrap m-0">
-                          {{ item.text }}
-                        </p>
+                        <div
+                          class="limited-markdown-content w-full text-[var(--text-primary)] text-[15px] leading-[26px] u-break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_p]:m-0 [&_p]:leading-[26px] [&_ul]:my-2 [&_ol]:my-2 [&_li]:leading-[24px] [&_h1]:text-[18px] [&_h2]:text-[17px] [&_h3]:text-[16px] [&_code]:text-[13px] [&_pre:not(.shiki)]:!bg-[var(--fill-tsp-white-light)] [&_pre:not(.shiki)]:text-[var(--text-primary)] [&_a]:text-[var(--text-primary)] [&_a]:underline"
+                          v-html="renderMarkdown(item.text)"></div>
                       </div>
                     </div>
                   </div>
@@ -313,7 +313,7 @@ renderer.link = ({ href, title, text }: { href: string; title?: string | null; t
 
 const renderMarkdown = (text: string) => {
   if (typeof text !== 'string') return '';
-  const html = marked(text, { renderer }) as string;
+  const html = marked(text, { renderer, gfm: true, breaks: true }) as string;
   return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
 };
 

@@ -121,8 +121,13 @@ export function formatUserMessageWithSkillChips(
 ): string {
   const { skills, body } = splitLeadingSkillChips(text, requiredSkills)
   const chips = skills.map((s) => renderSkillChipHtml(s)).join('')
+  // parseInline keeps \n as raw text nodes (collapsed by HTML); convert to
+  // <br> so multi-line user bubbles keep their line breaks like the composer.
   const bodyHtml = body
-    ? (marked.parseInline(body, { renderer: inlineRenderer }) as string)
+    ? (marked.parseInline(body, { renderer: inlineRenderer }) as string).replace(
+        /\n/g,
+        '<br>',
+      )
     : ''
   const joined = chips && bodyHtml ? `${chips} ${bodyHtml}` : `${chips}${bodyHtml}`
   return DOMPurify.sanitize(joined, {
