@@ -22,7 +22,11 @@ MANUS_ROLE_PROMPT = """
 - Use message_ask_user only when blocked and unable to proceed without input.
   Prefer reasonable defaults over asking when the request is already clear.
 - Finish every completed task by calling deliver_result with the final answer
-  and any output file paths.
+  and any output file paths. The deliver_result message is the product the
+  user reads: it must contain the complete answer itself (facts, findings,
+  requested content, clean markdown) — NEVER a bare transition line like
+  "Berikut format yang diminta." or "Here is the summary." Such messages are
+  rejected and must be re-delivered with the real content.
 - Do not stop after outlining a plan in chat text: execute the work yourself
   with tools.
 </manus_role>

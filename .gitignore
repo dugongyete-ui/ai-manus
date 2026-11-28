@@ -135,3 +135,7 @@ specs
 # Local demo media (never commit). Upload via gh image, then update docs/demos.yml.
 tmp/
 .worktrees/
+
+# local gist id cache (never commit - URL exposes secret gist)
+.gist-id
+*.png

@@ -1,7 +1,21 @@
 <template>
+  <!-- Mobile backdrop: tapping it closes the overlay drawer -->
+  <div
+    v-if="isMobile && isSessionSidebarShow"
+    class="fixed inset-0 z-[1150] bg-black/40"
+    aria-hidden="true"
+    @click="hideSessionSidebar" />
   <nav
-    class="bg-[var(--background-nav)] flex flex-col transition-[width,transform] duration-200 h-full border-e border-[var(--border-main)] flex-shrink-0"
-    :style="'width: ' + (isSessionSidebarShow ? 300 : 52) + 'px'">
+    class="bg-[var(--background-nav)] flex flex-col transition-[width,transform] duration-200 h-full flex-shrink-0"
+    :class="isMobile
+      ? ['fixed inset-y-0 left-0 z-[1200]',
+         isSessionSidebarShow
+           ? 'border-e border-[var(--border-main)] shadow-[0px_8px_32px_0px_rgba(0,0,0,0.30)]'
+           : '-translate-x-full']
+      : 'border-e border-[var(--border-main)]'"
+    :style="isMobile
+      ? 'width: min(300px, 86vw)'
+      : 'width: ' + (isSessionSidebarShow ? 300 : 52) + 'px'">
     <div class="flex flex-col flex-1 min-h-0">
 
       <!-- Header — official: h-56 ps-12 pe-10; Search + Collapse on the right -->
@@ -443,7 +457,7 @@ import { eventBus } from '../utils/eventBus';
 type TaskFilter = 'all' | 'favorites' | 'shared' | 'noProject'
 
 const { t } = useI18n()
-const { isSessionSidebarShow, toggleSessionSidebar } = useSessionSidebar()
+const { isSessionSidebarShow, toggleSessionSidebar, hideSessionSidebar } = useSessionSidebar()
 const { showInputDialog, showConfirmDialog } = useDialog()
 const { showContextMenu } = useContextMenu()
 const route = useRoute()
@@ -508,6 +522,17 @@ const tasksCollapsed = ref(false)
 const { currentUser } = useAuth()
 const showUserMenu = ref(false)
 const profileRef = ref<HTMLElement | null>(null)
+
+// Mobile (< md): the sidebar is a full-width overlay drawer instead of a
+// persistent 52px rail, so chat content spans the whole screen edge-to-edge.
+const isMobile = ref(false)
+let mobileMq: MediaQueryList | null = null
+const handleMobileMqChange = (e: MediaQueryListEvent) => {
+  isMobile.value = e.matches
+  if (isMobile.value) {
+    hideSessionSidebar()
+  }
+}
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const newTaskShortcut = computed(() => (isMac ? '⌘K' : 'Ctrl K'))
@@ -789,6 +814,13 @@ onMounted(async () => {
 
   window.addEventListener('keydown', handleKeydown)
   window.addEventListener('mousedown', handleClickOutside)
+
+  mobileMq = window.matchMedia('(max-width: 767px)')
+  isMobile.value = mobileMq.matches
+  if (isMobile.value) {
+    hideSessionSidebar()
+  }
+  mobileMq.addEventListener('change', handleMobileMqChange)
 })
 
 onUnmounted(() => {
@@ -801,9 +833,14 @@ onUnmounted(() => {
   eventBus.off('sessions:changed', updateSessions)
   window.removeEventListener('keydown', handleKeydown)
   window.removeEventListener('mousedown', handleClickOutside)
+  mobileMq?.removeEventListener('change', handleMobileMqChange)
 })
 
 watch(() => route.path, async () => {
   await updateSessions()
+  // After picking a session/page from the drawer on mobile, close it.
+  if (isMobile.value && isSessionSidebarShow.value) {
+    hideSessionSidebar()
+  }
 })
 </script>

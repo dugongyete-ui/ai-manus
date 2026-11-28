@@ -6,6 +6,7 @@
       <div class="w-[calc(100%+40px)] -mx-5 bg-[var(--background-gray-main)] sticky top-0 z-10 ps-[14px] pe-[20px] py-[12px] border-b border-transparent">
         <div class="flex justify-between items-center w-full">
           <div class="relative z-20 items-center flex-shrink-0 flex">
+            <MobileMenuButton />
             <div class="flex items-center pointer-events-auto relative" ref="modeMenuRef">
               <button
                 type="button"
@@ -113,6 +114,7 @@ import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import ChatBox from '../components/ChatBox.vue';
+import MobileMenuButton from '../components/MobileMenuButton.vue';
 import { createSession, updateSessionTaskMode } from '../api/agent';
 import { showErrorToast } from '../utils/toast';
 import {

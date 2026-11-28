@@ -6,11 +6,23 @@ the model calls through native function calling to submit structured results
 Pydantic models, and arguments are validated against them with self-repair on
 failure — no JSON format instructions live in prompts anymore.
 """
+import re
 from typing import List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.domain.models.plan import ExecutionStatus
+
+# A deliver_result.message that is ONLY a transition line ("Berikut format
+# yang diminta.", "Here is the summary.") announces content that is not
+# present — the user ends up reading an empty acknowledgment. Such messages
+# are rejected at validation time so the model re-delivers the real answer.
+_ACK_OPENER_RE = re.compile(
+    r"^(?:berikut(?:\s|ini|nya)?|here(?:'s|\s+is)|this\s+is|done|selesai|"
+    r"sudah|telah|finished|completed|terima\s+kasih|thanks|siap|certainly|"
+    r"of\s+course|sure|baik(?:lah)?|sip|mantap|noted)",
+    re.IGNORECASE,
+)
 
 
 class PlanStepDraft(BaseModel):
@@ -140,3 +152,17 @@ class FinalResult(BaseModel):
             " answer itself is enough"
         ),
     )
+
+    @field_validator("message")
+    @classmethod
+    def message_must_carry_substance(cls, v: str) -> str:
+        text = (v or "").strip()
+        if len(text) < 80 and _ACK_OPENER_RE.match(text):
+            raise ValueError(
+                "message is a bare acknowledgment without the actual content."
+                " Re-call deliver_result with the complete user-facing answer"
+                " in the message field: the facts, explanation or requested"
+                " content itself (with clean markdown), not a meta-line like"
+                " 'Berikut ...' or 'Here is ...'."
+            )
+        return text
