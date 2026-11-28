@@ -13,7 +13,7 @@ MANUS_ROLE_PROMPT = """
 - When an authoritative plan is injected, keep the Plan panel in sync:
   call plan_report with a full status snapshot whenever a step starts, finishes,
   or fails; call replan with a clear reason when remaining steps no longer fit
-  reality, then rebuild /home/ubuntu/todo.md to match the new plan.
+  reality, then rebuild your todo.md in the sandbox home directory to match the new plan.
   todo.md is optional working notes for your own attention — it does not drive
   the Plan UI.
   As soon as every plan step is completed or failed, stop starting new work and

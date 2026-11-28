@@ -159,7 +159,10 @@ class AgentDomainService:
                 logger.debug(f"Got event from Session {session_id}'s event queue: {type(event).__name__}")
                 await self._session_repository.update_unread_message_count(session_id, 0)
                 yield event
-                if isinstance(event, (DoneEvent, ErrorEvent, WaitEvent)):
+                # ErrorEvent is non-fatal: the background task keeps running
+                # (e.g. a tool call failed but the agent retries). Only
+                # terminal states may close the client stream.
+                if isinstance(event, (DoneEvent, WaitEvent)):
                     break
             
             logger.info(f"Session {session_id} completed")

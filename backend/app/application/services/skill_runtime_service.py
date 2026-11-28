@@ -4,6 +4,7 @@ import shlex
 
 from app.application.data.official_skill_packages import official_package_dir
 from app.application.services.skill_service import SkillService
+from app.core.config import get_settings
 from app.domain.models.message import Message, RequiredSkill, SkillContext
 from app.domain.models.skill import Skill, SkillOwnerType
 from app.domain.services.skills.invocation import parse_skill_invocation
@@ -13,12 +14,11 @@ from app.domain.services.prompts.system import (
 )
 from app.domain.skills.archive import iter_package_files
 from app.domain.skills.body import resolve_skill_body
-from app.domain.skills.package import SKILLS_ROOT, build_skill_md_file, skill_dir
+from app.domain.skills.package import build_skill_md_file, skill_dir, skills_root
 
 logger = logging.getLogger(__name__)
 
 _SKILL_SYNC_SESSION_ID = "skill-sync"
-_SKILL_SYNC_EXEC_DIR = "/home/ubuntu"
 
 
 class SkillRuntimeService:
@@ -48,7 +48,7 @@ class SkillRuntimeService:
         return format_skill_catalog(pairs)
 
     async def sync_enabled_skills_to_sandbox(self, user_id: str, sandbox) -> int:
-        """L3: write enabled skill packages under /home/ubuntu/skills/{name}/.
+        """L3: write enabled skill packages under <sandbox_home>/skills/{name}/.
 
         Returns the number of skills written.
         """
@@ -89,7 +89,7 @@ class SkillRuntimeService:
         enabled_names: set[str],
     ) -> None:
         try:
-            root = shlex.quote(SKILLS_ROOT)
+            root = shlex.quote(skills_root())
             output = await cls._exec_skill_command(
                 sandbox,
                 (
@@ -103,7 +103,7 @@ class SkillRuntimeService:
                 if name and name not in enabled_names:
                     await cls._delete_tree(
                         sandbox,
-                        f"{SKILLS_ROOT}/{name}",
+                        f"{skills_root()}/{name}",
                     )
         except Exception:
             logger.exception("Failed to remove disabled skill directories from sandbox")
@@ -112,7 +112,7 @@ class SkillRuntimeService:
     async def _exec_skill_command(sandbox, command: str) -> str:
         result = await sandbox.exec_command(
             _SKILL_SYNC_SESSION_ID,
-            _SKILL_SYNC_EXEC_DIR,
+            get_settings().sandbox_home,
             command,
         )
         if not result or getattr(result, "success", True) is False:

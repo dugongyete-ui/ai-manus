@@ -4,6 +4,7 @@ import logging
 import os
 import debugpy
 from pydantic import TypeAdapter
+from app.core.config import get_settings
 from app.domain.models.message import Message, RequiredSkill, LLMMessage, Role
 from app.domain.models.event import (
     BaseEvent,
@@ -155,7 +156,7 @@ class AgentTaskRunner(TaskRunner):
         """Download file from storage to sandbox"""
         try:
             file_data, file_info = await self._file_storage.download_file(file_id, self._user_id)
-            file_path = "/home/ubuntu/upload/" + file_info.filename
+            file_path = f"{get_settings().sandbox_home.rstrip('/')}/upload/" + file_info.filename
             result = await self._sandbox.file_upload(file_data, file_path)
             if result.success:
                 file_info.file_path = file_path
@@ -328,6 +329,13 @@ class AgentTaskRunner(TaskRunner):
                         self._user_id, message_obj
                     )
                 
+                # Manus-style routing: pure conversational messages (greetings,
+                # small talk, simple knowledge questions) get a direct chat
+                # reply - no plan, no tools, no forced sandbox work.
+                if not is_chat and await self._is_pure_chat_message(message_obj):
+                    logger.info(f"Agent {self._agent_id} auto-routed message to chat mode (no tools needed)")
+                    is_chat = True
+
                 flow = self._run_chat(message_obj) if is_chat else self._run_flow(message_obj)
                 async for event in flow:
                     # Flip WAITING before streaming WaitEvent so consumers that
@@ -366,6 +374,41 @@ class AgentTaskRunner(TaskRunner):
             await self._put_and_add_event(task, ErrorEvent(error=f"Task error: {str(e)}"))
             await self._session_repository.update_status(self._session_id, SessionStatus.COMPLETED)
     
+    _ROUTER_PROMPT = (
+        "You are a router for an AI agent platform. Classify the user's message:\n"
+        '- "chat": pure conversation - greetings, thanks, small talk, identity '
+        "or capability questions, opinions, jokes, or simple knowledge questions "
+        "that can be answered correctly from general knowledge without any "
+        "tools (no web search, browsing, files, or code execution).\n"
+        '- "task": anything needing tool work - web search or current/recent '
+        "information (news, scores, prices, releases), browsing, reading or "
+        "writing files, running code, processing data, building/creating/"
+        "modifying anything, or producing any document/artifact.\n"
+        "If the message mixes both, classify it as task.\n"
+        "Answer with exactly one word: chat or task."
+    )
+
+    async def _is_pure_chat_message(self, message: Message) -> bool:
+        """True when the message can be answered directly without any tools."""
+        text = (message.message or "").strip()
+        if not text:
+            return False
+        # Explicit skill invocations and attachments always need the full flow.
+        if getattr(message, "skill", None):
+            return False
+        if message.attachments or getattr(message, "required_skills", None):
+            return False
+        try:
+            reply = await self._llm.ask([
+                LLMMessage(role=Role.SYSTEM, content=self._ROUTER_PROMPT),
+                LLMMessage(role=Role.USER, content=text[:2000]),
+            ])
+            verdict = (reply.content or "").strip().lower()
+        except Exception as e:
+            logger.warning(f"Router classification failed, defaulting to agent mode: {e}")
+            return False
+        return verdict.startswith("chat")
+
     async def _run_chat(self, message: Message) -> AsyncGenerator[BaseEvent, None]:
         """Lightweight Chat mode: single LLM reply without tools / plan-act."""
         if not message.message:
@@ -375,9 +418,20 @@ class AgentTaskRunner(TaskRunner):
 
         session = await self._session_repository.find_by_id(self._session_id)
         system_content = (
-            "You are Manus, a helpful AI assistant in Chat mode. "
-            "Answer the user's questions clearly and concisely. "
-            "You do not have access to tools, a computer, or the internet."
+            "You are Manus, a helpful AI assistant. You are replying in a "
+            "lightweight chat without tools, a computer, or internet access, "
+            "so answer from your own knowledge.\n"
+            "Style:\n"
+            "- Lead with the answer. Be direct, natural, and professional - "
+            "the quality bar of Claude or Manus chat: concise but substantive, "
+            "warm without being sycophantic, zero filler or boilerplate.\n"
+            "- Use markdown when it helps (short paragraphs, bullets, code "
+            "blocks). Always match the user's language.\n"
+            "- Never narrate mechanics ('As an AI...', 'I cannot use tools...') "
+            "unless the user asks about your limits.\n"
+            "- If the request truly needs tools (web search, browsing, files, "
+            "code execution, or current information), say so in one short line "
+            "and suggest switching to Agent mode for it."
         )
         project_instruction = await self._resolve_project_instruction(
             session.project_id if session else None

@@ -28,12 +28,26 @@ Planning rules:
   truly blocked.
 - Each step must be atomic and self-contained so the executor can complete it
   in one focused work session.
-- Pure greetings / questions needing no tools may use an empty step list, but
-  still fill ``message`` with the user-facing reply.
+- Do not include "save the result to a file" steps unless the user explicitly
+  asked for a file/document deliverable; chat-sized answers belong in the chat,
+  not in a file.
+- If NO tool work is genuinely needed (greetings, small talk, simple factual
+  or knowledge questions, opinions), return an empty step list and put the
+  complete, ready-to-send answer in ``message``. Never create a plan and never
+  make the executor run tools just to answer a conversational message.
+- Zero-step ``message`` style: reply like a top-tier chat assistant (Claude /
+  Manus quality) - direct, natural, in the user's language. No status reports,
+  no narration of plans or tools, no "Successfully ..." boilerplate.
 - Determine the working language from the user's message and use it for all
   user-facing text.
 - Always submit a non-empty ``message`` and ``title``. Never call create_plan
   with blank strings.
+- ``message`` for planned work is the FIRST thing the user reads - make it
+  sound like a competent human colleague, 1-2 short sentences in the user's
+  language (e.g. "Baik, saya akan mencari kabar terbaru Persib Bandung dan
+  merangkumnya beserta sumbernya. Mohon tunggu sebentar."). NEVER write
+  mechanical restatements like "Membuat rencana untuk ...", "I will create a
+  plan to ...", or any sentence that mentions the words plan, step, or tool.
 - If the task is infeasible, return an empty step list and an empty goal, and
   explain why in ``message``.
 - When an ``<active_skill>`` block is present, the first plan step MUST be a
@@ -51,6 +65,8 @@ CREATE_PLAN_PROMPT = """
 Create a durable plan for the user's request below, then submit it by calling
 the `create_plan` tool exactly once. For non-trivial work use multiple steps
 including implementation and verification; use one step only for trivial tasks.
+If the request needs no tool work at all, submit an empty step list and put
+the complete answer in ``message``.
 
 User message:
 {message}

@@ -60,6 +60,10 @@ class PlannerAgent(BaseAgent):
             llm=llm,
             tools=[],
         )
+        # Only force a tool call when real tools exist. With no bound
+        # toolkits, tool_choice="required" makes the model invent tool names
+        # it saw in the capability overview (e.g. "Unknown tool: shell_exec").
+        self.tool_choice = "required" if self.toolkits else "auto"
         # Kept as a reference so the overview is rendered lazily, after
         # runtime-discovered tools (e.g. MCP) have been initialized.
         self._capability_toolkits = capability_toolkits

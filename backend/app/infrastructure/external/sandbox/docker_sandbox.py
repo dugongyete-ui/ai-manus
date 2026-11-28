@@ -25,10 +25,25 @@ class DockerSandbox(Sandbox):
         """Initialize Docker sandbox and API interaction client"""
         self.client = httpx.AsyncClient(timeout=600)
         self.ip = ip
-        self.base_url = f"http://{self.ip}:8080"
-        self._vnc_url = f"ws://{self.ip}:5901"
-        self._cdp_url = f"http://{self.ip}:9222"
         self._container_name = container_name
+
+        settings = get_settings()
+        if settings.sandbox_api_url:
+            # Remote sandbox with full-URL overrides (e.g. InstaBox cloud machine):
+            # each service (API / CDP / VNC) may live on its own host + port.
+            self.base_url = settings.sandbox_api_url.rstrip("/")
+            vnc = (settings.sandbox_vnc_url or f"ws://{self.ip}:5901").rstrip("/")
+            # websockets.connect() only accepts ws/wss schemes; normalize.
+            if vnc.startswith("https://"):
+                vnc = "wss://" + vnc[len("https://"):]
+            elif vnc.startswith("http://"):
+                vnc = "ws://" + vnc[len("http://"):]
+            self._vnc_url = vnc
+            self._cdp_url = (settings.sandbox_cdp_url or f"http://{self.ip}:9222").rstrip("/")
+        else:
+            self.base_url = f"http://{self.ip}:8080"
+            self._vnc_url = f"ws://{self.ip}:5901"
+            self._cdp_url = f"http://{self.ip}:9222"
     
     @property
     def id(self) -> str:
@@ -488,9 +503,9 @@ class DockerSandbox(Sandbox):
         try:
             if self.client:
                 await self.client.aclose()
-            if self.container_name:
+            if self._container_name:
                 docker_client = docker.from_env()
-                docker_client.containers.get(self.container_name).remove(force=True)
+                docker_client.containers.get(self._container_name).remove(force=True)
             return True
         except Exception as e:
             logger.error(f"Failed to destroy Docker sandbox: {str(e)}")
@@ -558,6 +573,10 @@ class DockerSandbox(Sandbox):
         """
         settings = get_settings()
 
+        if settings.sandbox_api_url:
+            # Full-URL remote sandbox (InstaBox): no Docker, no IP resolution.
+            return DockerSandbox(ip=None)
+
         if settings.sandbox_address:
             # Chrome CDP needs IP address
             ip = await cls._resolve_hostname_to_ip(settings.sandbox_address)
@@ -577,6 +596,10 @@ class DockerSandbox(Sandbox):
             Sandbox instance
         """
         settings = get_settings()
+        if settings.sandbox_api_url:
+            # Full-URL remote sandbox (InstaBox): all sessions share one machine.
+            return DockerSandbox(ip=None, container_name=id)
+
         if settings.sandbox_address:
             ip = await cls._resolve_hostname_to_ip(settings.sandbox_address)
             return DockerSandbox(ip=ip, container_name=id)

@@ -49,9 +49,20 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
     redis_password: str | None = None
+    redis_ssl: bool = False  # Enable TLS (required for Redis Cloud / RedisLabs endpoints)
     
     # Sandbox configuration
     sandbox_address: str | None = None
+    # Full-URL overrides for a remote sandbox whose services live on different
+    # hosts/ports (e.g. an InstaBox cloud machine with published ports).
+    # When set, they take precedence over sandbox_address host+fixed ports.
+    sandbox_api_url: str | None = None    # e.g. https://8080-xxx.instabox.tech
+    sandbox_cdp_url: str | None = None    # e.g. https://9222-xxx.instabox.tech
+    sandbox_vnc_url: str | None = None    # e.g. https://6901-xxx.instabox.tech (wss)
+    # Sandbox filesystem layout (InstaBox: SANDBOX_HOME=/data/home, SANDBOX_USER=user;
+    # Docker image default: /home/ubuntu + ubuntu)
+    sandbox_home: str = "/home/ubuntu"
+    sandbox_user: str = "ubuntu"
     sandbox_image: str | None = None
     sandbox_name_prefix: str | None = None
     sandbox_ttl_minutes: int | None = 30

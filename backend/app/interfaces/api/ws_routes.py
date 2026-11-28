@@ -86,7 +86,9 @@ def _events_after(events: list[Any], last_event_id: Optional[str]) -> list[Any]:
 async def sessions_list_ws(websocket: WebSocket):
     """User session list channel.
 
-    Auth: Cookie (browser) or Authorization Bearer (App). No ?token=.
+    Auth: Cookie (browser), Authorization Bearer (App), or ?token=<session_id>
+    fallback (browser WS cannot set headers; cookies may be unavailable in
+    cross-site preview iframes).
 
     Server → Client JSON:
       {"op":"snapshot","sessions":[...]}
@@ -96,7 +98,8 @@ async def sessions_list_ws(websocket: WebSocket):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("WS auth failed for %s: %s", websocket.url.path, type(e).__name__)
         await websocket.close(code=4001, reason="Unauthorized")
         return
 
@@ -166,7 +169,7 @@ async def sessions_list_ws(websocket: WebSocket):
 async def chat_ws(websocket: WebSocket):
     """Chat channel — one connection per tab; switch sessions via join/leave.
 
-    Auth: Cookie (browser) or Authorization Bearer (App). No ?token=.
+    Auth: Cookie (browser), Authorization Bearer (App), or ?token= fallback.
     Protocol version: client frames must include ``version: 2``.
 
     Client → Server (envelope):
@@ -188,7 +191,8 @@ async def chat_ws(websocket: WebSocket):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("WS auth failed for %s: %s", websocket.url.path, type(e).__name__)
         await websocket.close(code=4001, reason="Unauthorized")
         return
 
@@ -531,7 +535,8 @@ async def vnc_ws(websocket: WebSocket, session_id: str):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("WS auth failed for %s: %s", websocket.url.path, type(e).__name__)
         await websocket.close(code=4001, reason="Unauthorized")
         return
 

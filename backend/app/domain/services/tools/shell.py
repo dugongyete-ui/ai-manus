@@ -1,4 +1,6 @@
 from typing import Optional
+from uuid import uuid4
+from app.core.config import get_settings
 from app.domain.external.sandbox import Sandbox
 from app.domain.services.tools.base import BaseToolkit, tool
 from app.domain.models.tool_result import ToolResult
@@ -34,11 +36,15 @@ class ShellToolkit(BaseToolkit):
     )
     async def shell_exec(
         self,
-        id: str,
-        exec_dir: str,
-        command: str
+        id: Optional[str] = None,
+        exec_dir: Optional[str] = None,
+        command: Optional[str] = None
     ) -> ToolResult:
-        return await self.sandbox.exec_command(id, exec_dir, command)
+        if not id:
+            id = f"shell_{uuid4().hex[:6]}"
+        return await self.sandbox.exec_command(
+            id, exec_dir or get_settings().sandbox_home, command or ""
+        )
     
     @tool(
         description="View the content of a specified shell session. Use for checking command execution results or monitoring output.",
@@ -46,7 +52,9 @@ class ShellToolkit(BaseToolkit):
             "id": "Unique identifier of the target shell session",
         },
     )
-    async def shell_view(self, id: str) -> ToolResult:
+    async def shell_view(self, id: Optional[str] = None) -> ToolResult:
+        if not id:
+            id = f"shell_{uuid4().hex[:6]}"
         return await self.sandbox.view_shell(id)
     
     @tool(
@@ -58,9 +66,11 @@ class ShellToolkit(BaseToolkit):
     )
     async def shell_wait(
         self,
-        id: str,
+        id: Optional[str] = None,
         seconds: Optional[int] = None
     ) -> ToolResult:
+        if not id:
+            id = f"shell_{uuid4().hex[:6]}"
         return await self.sandbox.wait_for_process(id, seconds)
     
     @tool(
@@ -73,11 +83,13 @@ class ShellToolkit(BaseToolkit):
     )
     async def shell_write_to_process(
         self,
-        id: str,
-        input: str,
-        press_enter: bool
+        id: Optional[str] = None,
+        input: Optional[str] = None,
+        press_enter: bool = True
     ) -> ToolResult:
-        return await self.sandbox.write_to_process(id, input, press_enter)
+        if not id:
+            id = f"shell_{uuid4().hex[:6]}"
+        return await self.sandbox.write_to_process(id, input or "", press_enter)
     
     @tool(
         description="Terminate a running process in a specified shell session. Use for stopping long-running processes or handling frozen commands.",
@@ -85,5 +97,7 @@ class ShellToolkit(BaseToolkit):
             "id": "Unique identifier of the target shell session",
         },
     )
-    async def shell_kill_process(self, id: str) -> ToolResult:
+    async def shell_kill_process(self, id: Optional[str] = None) -> ToolResult:
+        if not id:
+            id = f"shell_{uuid4().hex[:6]}"
         return await self.sandbox.kill_process(id)

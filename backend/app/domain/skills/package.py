@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from app.core.config import get_settings
 from app.domain.models.skill import Skill
 from app.domain.skills.body import resolve_skill_body
 
-SKILLS_ROOT = "/home/ubuntu/skills"
+
+def skills_root() -> str:
+    """Root directory of skill packages inside the sandbox.
+
+    Derived from ``SANDBOX_HOME`` so the layout follows the sandbox platform
+    (InstaBox: /data/home/skills; Docker image default: /home/ubuntu/skills).
+    """
+    return f"{get_settings().sandbox_home.rstrip('/')}/skills"
 
 
 def skill_dir(name: str) -> str:
-    return f"{SKILLS_ROOT}/{name.strip().lstrip('/')}"
+    return f"{skills_root()}/{name.strip().lstrip('/')}"
 
 
 def skill_md_path(name: str) -> str:

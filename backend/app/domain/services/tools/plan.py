@@ -22,7 +22,7 @@ class PlanToolkit(BaseToolkit):
   status snapshot for every known step id (pending|running|completed|failed).
   Keep at most one step running.
 - Call replan with a clear reason when remaining steps no longer fit reality;
-  then rebuild /home/ubuntu/todo.md to match the new plan (attention only).
+  then rebuild your todo.md in the sandbox home directory to match the new plan (attention only).
 - Do not invent Plan UI updates by only editing todo.md.
 """
 

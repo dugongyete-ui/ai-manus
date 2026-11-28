@@ -302,7 +302,9 @@ async def resolve_ws_user(
 
     Browser: Cookie session_id.
     App: Authorization: Bearer <session_id>.
-    Query ?token= is not accepted.
+    Browser WebSocket clients cannot set headers; ?token=<session_id> is
+    accepted as a Bearer fallback (e.g. cross-site preview iframes that
+    drop cookies).
     """
     settings = get_settings()
     if settings.auth_provider == "none":
@@ -315,6 +317,14 @@ async def resolve_ws_user(
         bearer = auth_header[7:].strip()
 
     cookie_id = websocket.cookies.get(settings.session_cookie_name)
+
+    # Browser WebSocket clients cannot set Authorization headers. When cookies
+    # are unavailable (e.g. cross-site preview iframes that drop third-party
+    # cookies), allow ?token=<session_id> on the handshake as a Bearer fallback.
+    if not bearer:
+        query_token = websocket.query_params.get("token")
+        if query_token:
+            bearer = query_token.strip()
     resolved = await service.resolve_credentials(
         bearer_token=bearer,
         cookie_session_id=cookie_id,

@@ -50,7 +50,7 @@ class AuthService:
             return False
         try:
             generated_hash = self._hash_password(password)
-            logger.info(f"Generated hash: {generated_hash} vs expected hash: {password_hash}")
+            logger.debug(f"Generated hash: {generated_hash} vs expected hash: {password_hash}")
             return generated_hash == password_hash
         except Exception as e:
             logger.error(f"Password verification error: {e}")

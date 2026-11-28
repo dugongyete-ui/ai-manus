@@ -28,9 +28,13 @@ class PlanOutput(BaseModel):
     message: str = Field(
         min_length=1,
         description=(
-            "Non-empty reply to the user acknowledging the task and how you will"
-            " approach it (or a direct answer if no tool work is needed),"
-            " written in the user's language"
+            "For planned work: one or two short natural sentences talking to the"
+            " user in their language, e.g. 'Baik, saya akan mencari kabar"
+            " terbaru Persib dan merangkumnya beserta sumbernya. Mohon tunggu"
+            " sebentar.' NEVER restate the plan mechanically ('Membuat rencana"
+            " untuk...'), never mention plans, steps, or tools. For zero-step"
+            " plans: the complete direct answer, written naturally in the user's"
+            " language without meta-commentary"
         ),
     )
     language: str = Field(
@@ -98,9 +102,13 @@ class StepReport(BaseModel):
     success: bool = Field(description="Whether the step was completed successfully")
     result: str = Field(
         description=(
-            "Concrete verified outcome of the step: what was done, what was"
-            " produced, and how it was checked (e.g. command output), in the"
-            " working language. Do not claim success without verification."
+            "Short internal work log for this step, NOT the user-facing answer:"
+            " 1-3 plain sentences stating what was done and what was verified."
+            " No markdown formatting (no **, no lists, no headings), no greeting"
+            " or meta narration like 'Berhasil mencari...' - just the outcome"
+            " stated plainly, e.g. 'Fetched 5 articles from Bolasport and"
+            " Bola.com; extracted the 2-1 win over Bali United, standings at 5th"
+            " with 19 points, and Umuh's transfer comments.'"
         )
     )
     attachments: List[str] = Field(
@@ -115,11 +123,20 @@ class FinalResult(BaseModel):
     message: str = Field(
         min_length=1,
         description=(
-            "Non-empty final answer delivered to the user, detailed and in the"
-            " user's language; reference produced files where relevant"
+            "The final answer the user reads, written to the standard of Claude"
+            " or Manus: lead directly with the outcome, then the substance -"
+            " specific facts, numbers, names, findings - never 'Berhasil',"
+            " 'Successfully', 'I have completed', or any recap of steps or"
+            " tools. Natural confident tone in the user's language, clean"
+            " markdown only where it aids scanning. Cite source URLs inline for"
+            " web research"
         ),
     )
     attachments: List[str] = Field(
         default_factory=list,
-        description="Absolute sandbox paths of files to deliver to the user",
+        description=(
+            "Absolute sandbox paths of genuine deliverables the user asked for"
+            " (reports, documents, code, images); leave empty when the chat"
+            " answer itself is enough"
+        ),
     )

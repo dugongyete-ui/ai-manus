@@ -9,8 +9,9 @@ class FileToolkit(BaseToolkit):
     name: str = "file"
     instructions: str = """
 - Prefer file tools over shell redirection to avoid escaping issues
-- Actively save intermediate results; keep different kinds of reference material in separate files
-- Optionally keep /home/ubuntu/todo.md as personal working notes; it does not drive the Plan UI
+- Save intermediate results to files ONLY when later steps or the final deliverable actually need them (large data, datasets, code); never create files for answers that fit in a chat message
+- Save user-facing deliverables in a `files` folder under the sandbox home directory (e.g. <home>/files/); never save deliverables or user files in /tmp
+- Optionally keep a todo.md in the sandbox home directory as personal working notes; it does not drive the Plan UI
 - Use append mode to concatenate content onto an existing file
 - Only read text, code, or markdown files; never read binary files
 - Use line range limits appropriately; when uncertain, start by reading the first 20 lines
