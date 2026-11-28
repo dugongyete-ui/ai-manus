@@ -203,6 +203,8 @@ export default {
   'Session not found': 'Session not found',
   'Failed to load session': 'Failed to load session',
   'Failed to change sharing settings': 'Failed to change sharing settings',
+  'Connecting to computer': 'Connecting to Manus\'s computer…',
+  'Still loading - slow connection': 'Still loading - the connection is slow…',
   'Take control': 'Take control',
   'View all files in this task': 'View all files in this task',
   'Share privacy tip': "Don't share personal information or third-party content without permission.",

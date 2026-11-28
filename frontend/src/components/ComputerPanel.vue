@@ -1,14 +1,20 @@
 <template>
-  <!-- Official ManusComputer presentation=sidebar | dialog -->
+  <!-- Official ManusComputer presentation=sidebar | dialog.
+       Narrow screens (<1024px): the panel becomes a full-screen overlay so the
+       tool view covers the entire viewport instead of squeezing the chat. -->
   <div
     ref="computerPanelRef"
-    v-if="visible && presentation === 'sidebar'"
-    :class="{
-      'h-full w-full top-0 ltr:right-0 rtl:left-0 z-50 fixed sm:sticky sm:top-0 sm:right-0 sm:h-[100vh] sm:min-w-[520px]': isShow,
-      'h-full overflow-hidden': !isShow
-    }"
-    :style="{ width: isShow ? `${sideWidth}px` : '0px', opacity: isShow ? '1' : '0', transition: '0.2s ease-in-out' }">
-    <div class="h-full" :style="{ width: isShow ? '100%' : '0px' }">
+    v-if="visible && presentation === 'sidebar' && (!isNarrowScreen || isShow)"
+    :class="isNarrowScreen
+      ? 'fixed inset-0 z-50 h-full w-screen'
+      : {
+          'h-full w-full top-0 ltr:right-0 rtl:left-0 z-50 fixed sm:sticky sm:top-0 sm:right-0 sm:h-[100vh] sm:min-w-[520px]': isShow,
+          'h-full overflow-hidden': !isShow
+        }"
+    :style="isNarrowScreen
+      ? undefined
+      : { width: isShow ? `${sideWidth}px` : '0px', opacity: isShow ? '1' : '0', transition: '0.2s ease-in-out' }">
+    <div class="h-full" :style="isNarrowScreen ? undefined : { width: isShow ? '100%' : '0px' }">
       <ComputerPanelContent
         v-if="isShow && toolContent"
         presentation="sidebar"
@@ -72,6 +78,14 @@ const { size: parentSize } = useResizeObserver(computerPanelRef, {
   target: 'parent',
   property: 'width'
 })
+
+// <1024px: render the sidebar presentation as a full-screen fixed overlay
+// (phones and small tablets) instead of a sticky side panel.
+const isNarrowScreen = ref(false)
+let narrowMq: MediaQueryList | null = null
+const handleNarrowMqChange = (e: MediaQueryListEvent) => {
+  isNarrowScreen.value = e.matches
+}
 
 const isShow = ref(false)
 const live = ref(false)
@@ -144,10 +158,15 @@ const onShowFilePreviewer = () => {
 
 onMounted(() => {
   eventBus.on(UI_SHOW_FILE_PREVIEWER, onShowFilePreviewer)
+
+  narrowMq = window.matchMedia('(max-width: 1023px)')
+  isNarrowScreen.value = narrowMq.matches
+  narrowMq.addEventListener('change', handleNarrowMqChange)
 })
 
 onUnmounted(() => {
   eventBus.off(UI_SHOW_FILE_PREVIEWER, onShowFilePreviewer)
+  narrowMq?.removeEventListener('change', handleNarrowMqChange)
 })
 
 defineExpose({

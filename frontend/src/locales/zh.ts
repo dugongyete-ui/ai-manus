@@ -203,6 +203,8 @@ export default {
   'Session not found': '会话不存在',
   'Failed to load session': '加载会话失败',
   'Failed to change sharing settings': '修改分享设置失败',
+  'Connecting to computer': '正在连接 Manus 的计算机…',
+  'Still loading - slow connection': '仍在加载 - 网络较慢…',
   'Take control': '接管',
   'View all files in this task': '查看此任务中的所有文件',
   'Share privacy tip': '请勿在未获许可的情况下分享个人信息或第三方内容。',
