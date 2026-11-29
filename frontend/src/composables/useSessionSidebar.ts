@@ -1,7 +1,9 @@
 import { ref, watch } from 'vue'
 import type { SessionSidebarState } from '../types/panel'
 
-const SESSION_SIDEBAR_STATE_KEY = 'manus-session-sidebar-state'
+// v2 key: old saved "false" values (from when the default was closed)
+// must not shadow the new open-by-default behaviour.
+const SESSION_SIDEBAR_STATE_KEY = 'manus-session-sidebar-state-v2'
 const LEGACY_LEFT_PANEL_STATE_KEY = 'manus-left-panel-state'
 
 const getInitialSessionSidebarState = (): boolean => {
@@ -18,7 +20,8 @@ const getInitialSessionSidebarState = (): boolean => {
       localStorage.removeItem(LEGACY_LEFT_PANEL_STATE_KEY)
       return value
     }
-    return false
+    // Sidebar visible by default so chat history is reachable right away.
+    return true
   } catch (error) {
     console.error('Failed to read session sidebar state from localStorage:', error)
     return false
