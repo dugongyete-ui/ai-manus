@@ -22,12 +22,27 @@ _UNSET = object()
 
 class DockerSandbox(Sandbox):
     def __init__(self, ip: str = None, container_name: str = None):
-        """Initialize Docker sandbox and API interaction client"""
+        """Initialize Docker sandbox and API interaction client
+
+        ``ip`` may be either a plain host/IP (legacy Docker mode, the sandbox
+        HTTP API is assumed on port 8080) or a full http(s) URL (remote
+        gateway mode, e.g. instabox TLS tunnels).
+        """
+        settings = get_settings()
         self.client = httpx.AsyncClient(timeout=600)
         self.ip = ip
-        self.base_url = f"http://{self.ip}:8080"
-        self._vnc_url = f"ws://{self.ip}:5901"
-        self._cdp_url = f"http://{self.ip}:9222"
+        if self.ip and self.ip.startswith(("http://", "https://")):
+            self.base_url = self.ip.rstrip("/")
+            self._is_remote_gateway = True
+        else:
+            self.base_url = f"http://{self.ip}:8080" if self.ip else None
+            self._is_remote_gateway = False
+        self._vnc_url = settings.sandbox_vnc_url or (
+            f"ws://{self.ip}:5901" if self.ip else ""
+        )
+        self._cdp_url = settings.sandbox_cdp_url or (
+            f"http://{self.ip}:9222" if self.ip else ""
+        )
         self._container_name = container_name
     
     @property
@@ -134,6 +149,24 @@ class DockerSandbox(Sandbox):
 
     async def ensure_sandbox(self) -> None:
         """Ensure sandbox is ready by checking that all services are RUNNING"""
+        # Remote gateway mode: make sure the persistent home is reachable at
+        # the canonical /home/ubuntu path (rootfs resets on machine reboot).
+        if self._is_remote_gateway:
+            try:
+                await self.client.post(
+                    f"{self.base_url}/api/v1/shell/exec",
+                    json={
+                        "id": f"init-{uuid.uuid4().hex[:8]}",
+                        "exec_dir": "/tmp",
+                        "command": (
+                            "sudo -n ln -sfn /data/home /home/ubuntu 2>/dev/null; "
+                            "sudo -n mkdir -p /home/ubuntu/upload /home/ubuntu/tmp 2>/dev/null; echo ok"
+                        ),
+                    },
+                )
+            except Exception as e:
+                logger.warning("Remote sandbox init step failed: %s", e)
+
         max_retries = 30  # Maximum number of retries
         retry_interval = 2  # Seconds between retries
         
@@ -447,50 +480,18 @@ class DockerSandbox(Sandbox):
         # TODO: change to real stream
         return io.BytesIO(response.content)
     
-    @staticmethod
-    @alru_cache(maxsize=128, typed=True)
-    async def _resolve_hostname_to_ip(hostname: str) -> str:
-        """Resolve hostname to IP address
-        
-        Args:
-            hostname: Hostname to resolve
-            
-        Returns:
-            Resolved IP address, or None if resolution fails
-            
-        Note:
-            This method is cached using LRU cache with a maximum size of 128 entries.
-            The cache helps reduce repeated DNS lookups for the same hostname.
-        """
-        try:
-            # First check if hostname is already in IP address format
-            try:
-                socket.inet_pton(socket.AF_INET, hostname)
-                # If successfully parsed, it's an IPv4 address format, return directly
-                return hostname
-            except OSError:
-                # Not a valid IP address format, proceed with DNS resolution
-                pass
-                
-            # Use socket.getaddrinfo for DNS resolution
-            addr_info = socket.getaddrinfo(hostname, None, family=socket.AF_INET)
-            # Return the first IPv4 address found
-            if addr_info and len(addr_info) > 0:
-                return addr_info[0][4][0]  # Return sockaddr[0] from (family, type, proto, canonname, sockaddr), which is the IP address
-            return None
-        except Exception as e:
-            # Log error and return None on failure
-            logger.error(f"Failed to resolve hostname {hostname}: {str(e)}")
-            return None
-    
     async def destroy(self) -> bool:
-        """Destroy Docker sandbox"""
+        """Destroy sandbox (Docker container; no-op in remote gateway mode)"""
         try:
             if self.client:
                 await self.client.aclose()
-            if self.container_name:
+            # Remote gateway sandboxes are shared persistent machines —
+            # there is nothing to destroy locally.
+            if self._is_remote_gateway:
+                return True
+            if self._container_name:
                 docker_client = docker.from_env()
-                docker_client.containers.get(self.container_name).remove(force=True)
+                docker_client.containers.get(self._container_name).remove(force=True)
             return True
         except Exception as e:
             logger.error(f"Failed to destroy Docker sandbox: {str(e)}")
@@ -528,6 +529,9 @@ class DockerSandbox(Sandbox):
             This method is cached using LRU cache with a maximum size of 128 entries.
             The cache helps reduce repeated DNS lookups for the same hostname.
         """
+        # Full URL (remote gateway mode): no DNS resolution needed
+        if hostname.startswith(("http://", "https://")):
+            return hostname
         try:
             # First check if hostname is already in IP address format
             try:
@@ -559,6 +563,9 @@ class DockerSandbox(Sandbox):
         settings = get_settings()
 
         if settings.sandbox_address:
+            # Full URL (remote gateway mode): pass through untouched
+            if settings.sandbox_address.startswith(("http://", "https://")):
+                return DockerSandbox(ip=settings.sandbox_address)
             # Chrome CDP needs IP address
             ip = await cls._resolve_hostname_to_ip(settings.sandbox_address)
             return DockerSandbox(ip=ip)
@@ -578,6 +585,8 @@ class DockerSandbox(Sandbox):
         """
         settings = get_settings()
         if settings.sandbox_address:
+            if settings.sandbox_address.startswith(("http://", "https://")):
+                return DockerSandbox(ip=settings.sandbox_address, container_name=id)
             ip = await cls._resolve_hostname_to_ip(settings.sandbox_address)
             return DockerSandbox(ip=ip, container_name=id)
 

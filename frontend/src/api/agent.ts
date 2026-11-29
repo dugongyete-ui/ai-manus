@@ -1,5 +1,6 @@
 // Backend API service
-import { apiClient, ApiResponse, BASE_URL } from './client';
+import { apiClient, ApiResponse, BASE_URL, buildWsUrl } from './client';
+import { getStoredToken } from './auth';
 import { AgentEvent } from '../types/event';
 import type { AgentStatus } from '../types/event';
 import { CreateSessionResponse, GetSessionResponse, ShellViewResponse, FileViewResponse, ListSessionResponse, ListSessionItem, ShareSessionResponse, SharedSessionResponse } from '../types/response';
@@ -42,9 +43,8 @@ export function connectSessionsListWS(handlers: {
   onError?: (error: Event) => void;
   onClose?: () => void;
 }): () => void {
-  const wsBase = BASE_URL.replace(/^http/, 'ws');
-  // Browser Cookie auth (B1); no ?token=
-  const url = `${wsBase}/ws/sessions`;
+  // Cross-site iframes may withhold cookies; buildWsUrl appends ?token= fallback
+  const url = buildWsUrl(`${BASE_URL}/ws/sessions`);
   let closed = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectDelay = 1000;
@@ -79,6 +79,10 @@ export function connectSessionsListWS(handlers: {
       handlers.onClose?.();
       if (closed) return;
       clearTimer();
+      // Unauthenticated: slow down to avoid a hot 401 reconnect loop
+      if (!getStoredToken()) {
+        reconnectDelay = Math.max(reconnectDelay, 5000);
+      }
       reconnectTimer = setTimeout(() => {
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
         connect();
@@ -162,11 +166,11 @@ export async function stopSession(sessionId: string): Promise<void> {
 }
 
 /**
- * VNC WebSocket URL — Cookie / Bearer auth (same as /ws/*). No signed URL.
+ * VNC WebSocket URL — Cookie / Bearer auth, plus ?token= fallback for
+ * cross-site iframe embeds (z.ai preview panel).
  */
 export const getVNCUrl = (sessionId: string): string => {
-  const wsBase = BASE_URL.replace(/^http/, 'ws');
-  return `${wsBase}/ws/vnc/${sessionId}`;
+  return buildWsUrl(`${BASE_URL}/ws/vnc/${sessionId}`);
 };
 
 /**

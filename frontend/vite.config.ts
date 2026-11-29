@@ -19,7 +19,9 @@ export default defineConfig({
   },
   server: {
     host: true,
-    port: 5173,
+    port: 3000,
+    strictPort: true,
+    allowedHosts: true,
     ...(process.env.BACKEND_URL && {
       proxy: {
         '/api': {

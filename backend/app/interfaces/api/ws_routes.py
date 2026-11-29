@@ -86,7 +86,7 @@ def _events_after(events: list[Any], last_event_id: Optional[str]) -> list[Any]:
 async def sessions_list_ws(websocket: WebSocket):
     """User session list channel.
 
-    Auth: Cookie (browser) or Authorization Bearer (App). No ?token=.
+    Auth: Cookie (browser), Authorization Bearer (App), or ?token= fallback.
 
     Server → Client JSON:
       {"op":"snapshot","sessions":[...]}
@@ -96,7 +96,8 @@ async def sessions_list_ws(websocket: WebSocket):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("sessions WS auth failed: %s (origin=%s)", e, websocket.headers.get("origin"))
         await websocket.close(code=4001, reason="Unauthorized")
         return
 
@@ -188,7 +189,8 @@ async def chat_ws(websocket: WebSocket):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("chat WS auth failed: %s (origin=%s)", e, websocket.headers.get("origin"))
         await websocket.close(code=4001, reason="Unauthorized")
         return
 
@@ -531,7 +533,8 @@ async def vnc_ws(websocket: WebSocket, session_id: str):
     """
     try:
         user = await resolve_ws_user(websocket)
-    except Exception:
+    except Exception as e:
+        logger.warning("VNC WS auth failed: %s (origin=%s)", e, websocket.headers.get("origin"))
         await websocket.close(code=4001, reason="Unauthorized")
         return
 

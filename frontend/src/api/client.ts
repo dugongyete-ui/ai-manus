@@ -223,4 +223,28 @@ apiClient.interceptors.response.use(
     return Promise.reject(apiError);
   }
 );
+
+/**
+ * Build a WebSocket URL that authenticates in restricted environments.
+ *
+ * The browser WebSocket API cannot set Authorization headers, and when the
+ * app is embedded cross-site (e.g. the z.ai preview panel iframe) session
+ * cookies may be withheld entirely. Appending the access token as an explicit
+ * `?token=` query parameter lets the backend fall back to it.
+ */
+export function buildWsUrl(path: string): string {
+  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${proto}://${window.location.host}${cleanPath}`;
+  try {
+    const token = getStoredToken();
+    if (token) {
+      const sep = url.includes('?') ? '&' : '?';
+      return `${url}${sep}token=${encodeURIComponent(token)}`;
+    }
+  } catch {
+    // storage unavailable — fall back to plain URL
+  }
+  return url;
+}
  

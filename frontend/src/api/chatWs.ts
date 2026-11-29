@@ -3,7 +3,8 @@
  * Protocol v2: envelope (id/timestamp/version), awaitable control frames,
  * status_update, error codes — aligned with official Manus control plane.
  */
-import { BASE_URL } from './client';
+import { BASE_URL, buildWsUrl } from './client';
+import { getStoredToken } from './auth';
 import type { AgentEvent, AgentStatus, StatusUpdateEventData } from '../types/event';
 import type { ChatAttachment } from './agent';
 
@@ -64,8 +65,8 @@ class ChatWebSocket {
       return;
     }
 
-    const wsBase = BASE_URL.replace(/^http/, 'ws');
-    this.ws = new WebSocket(`${wsBase}/ws/chat`);
+    // Use buildWsUrl so auth survives cross-site iframe embeds (?token= fallback)
+    this.ws = new WebSocket(buildWsUrl(`${BASE_URL}/ws/chat`));
 
     this.ws.onopen = () => {
       this.reconnectDelay = 1000;
@@ -96,6 +97,11 @@ class ChatWebSocket {
       this.joinedSessionId = null;
       this.failAllPending('WebSocket closed');
       if (this.closed) return;
+      // Unauthenticated (e.g. before login): slow the loop down so we don't
+      // hammer the backend with 401 closes.
+      if (!getStoredToken()) {
+        this.reconnectDelay = Math.max(this.reconnectDelay, 5000);
+      }
       this.scheduleReconnect();
     };
 

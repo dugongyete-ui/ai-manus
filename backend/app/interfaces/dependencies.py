@@ -302,7 +302,9 @@ async def resolve_ws_user(
 
     Browser: Cookie session_id.
     App: Authorization: Bearer <session_id>.
-    Query ?token= is not accepted.
+    Fallback: ?token= query parameter (the browser WebSocket API cannot set
+    Authorization headers, and cross-site iframe embeds may withhold cookies —
+    e.g. the z.ai public preview panel — so an explicit token is accepted).
     """
     settings = get_settings()
     if settings.auth_provider == "none":
@@ -313,6 +315,16 @@ async def resolve_ws_user(
     auth_header = websocket.headers.get("authorization") or websocket.headers.get("Authorization")
     if auth_header and auth_header.lower().startswith("bearer "):
         bearer = auth_header[7:].strip()
+
+    # Last-resort fallback: explicit ?token= query parameter
+    if not bearer:
+        try:
+            query_token = websocket.query_params.get("token")
+        except Exception:
+            query_token = None
+        if query_token:
+            bearer = query_token.strip() or None
+            logger.info("WS auth via ?token= query parameter fallback")
 
     cookie_id = websocket.cookies.get(settings.session_cookie_name)
     resolved = await service.resolve_credentials(

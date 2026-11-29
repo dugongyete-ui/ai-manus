@@ -1,0 +1,8 @@
+{
+  "name": "cdp-proxy",
+  "version": "1.0.0",
+  "description": "CDP rewriting proxy for InstaBox sandbox Chrome DevTools",
+  "scripts": {
+    "dev": "bun --hot index.ts"
+  }
+}

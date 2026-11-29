@@ -159,7 +159,15 @@ class AgentDomainService:
                 logger.debug(f"Got event from Session {session_id}'s event queue: {type(event).__name__}")
                 await self._session_repository.update_unread_message_count(session_id, 0)
                 yield event
-                if isinstance(event, (DoneEvent, ErrorEvent, WaitEvent)):
+                if isinstance(event, DoneEvent):
+                    break
+                if isinstance(event, ErrorEvent):
+                    # Non-fatal: keep the stream open so transient errors
+                    # (e.g. sandbox hiccups) don't kill the whole chat. The
+                    # loop still exits once the task finishes and drains.
+                    logger.warning(f"Session {session_id} emitted non-fatal ErrorEvent")
+                    continue
+                if isinstance(event, WaitEvent):
                     break
             
             logger.info(f"Session {session_id} completed")

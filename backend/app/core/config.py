@@ -49,8 +49,12 @@ class Settings(BaseSettings):
     redis_port: int = 6379
     redis_db: int = 0
     redis_password: str | None = None
-    
+    redis_ssl: bool | None = False
+
     # Sandbox configuration
+    # sandbox_address: IP/hostname (legacy Docker mode) or full http(s) URL
+    # (remote gateway mode, e.g. instabox). When a full URL is given the
+    # sandbox HTTP API is used directly, no Docker daemon is required.
     sandbox_address: str | None = None
     sandbox_image: str | None = None
     sandbox_name_prefix: str | None = None
@@ -60,6 +64,11 @@ class Settings(BaseSettings):
     sandbox_https_proxy: str | None = None
     sandbox_http_proxy: str | None = None
     sandbox_no_proxy: str | None = None
+    # Optional overrides for browser CDP endpoint (backend-side) and VNC
+    # websocket exposed to the /ws/vnc proxy. Needed when sandbox runs behind
+    # a TLS gateway (e.g. instabox port mapping).
+    sandbox_cdp_url: str | None = None
+    sandbox_vnc_url: str | None = None
 
     # Browser engine configuration
     browser_engine: str = "browser_use"  # "browser_use" or "playwright"
