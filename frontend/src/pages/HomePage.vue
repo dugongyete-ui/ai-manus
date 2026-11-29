@@ -6,6 +6,12 @@
       <div class="w-[calc(100%+40px)] -mx-5 bg-[var(--background-gray-main)] sticky top-0 z-10 ps-[14px] pe-[20px] py-[12px] border-b border-transparent">
         <div class="flex justify-between items-center w-full">
           <div class="relative z-20 items-center flex-shrink-0 flex">
+            <button type="button"
+              class="flex items-center justify-center size-8 rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-light)] md:hidden me-1"
+              :title="t('Toggle sidebar')" aria-label="Toggle sidebar"
+              @click="toggleSessionSidebar">
+              <PanelLeft class="size-[18px] text-[var(--icon-secondary)]" :size="18" />
+            </button>
             <div class="flex items-center pointer-events-auto relative" ref="modeMenuRef">
               <button
                 type="button"
@@ -117,17 +123,19 @@ import { createSession, updateSessionTaskMode } from '../api/agent';
 import { showErrorToast } from '../utils/toast';
 import {
   Github, Presentation, Globe, Palette, Gamepad2,
-  Telescope, ChartColumn, Image, FileText, ChevronDown, Check,
+  Telescope, ChartColumn, Image, FileText, ChevronDown, Check, PanelLeft,
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
 import type { FileInfo } from '../api/file';
 import { useFilePreviewer } from '../composables/useFilePreviewer';
 import { useAuth } from '../composables/useAuth';
+import { useSessionSidebar } from '../composables/useSessionSidebar';
 import { consumePendingHomeDraft, pendingHomeDraft } from '../composables/usePendingHomeMessage';
 import { getCachedClientConfig } from '../api/config';
 
 const { t } = useI18n();
 const router = useRouter();
+const { toggleSessionSidebar } = useSessionSidebar();
 const message = ref('');
 const isSubmitting = ref(false);
 const attachments = ref<FileInfo[]>([]);

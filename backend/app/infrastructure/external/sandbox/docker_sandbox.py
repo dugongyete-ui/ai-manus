@@ -190,12 +190,17 @@ class DockerSandbox(Sandbox):
                     continue
                 
                 # Check if all services are RUNNING
+                # socat (public CDP forwarder 9222->8222) is optional: the
+                # instabox-local backend talks to Chrome directly on 8222, so
+                # it may be intentionally stopped.
                 all_running = True
                 non_running_services = []
                 
                 for service in services:
                     service_name = service.get("name", "unknown")
                     state_name = service.get("statename", "")
+                    if service_name == "socat":
+                        continue
                     
                     if state_name != "RUNNING":
                         all_running = False

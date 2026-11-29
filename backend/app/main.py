@@ -79,10 +79,13 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Manus AI Agent", lifespan=lifespan)
 
-# Configure CORS
+# Configure CORS — echo the request origin (allow_origin_regex) so that
+# credentialed cross-origin requests (withCredentials: true) from the Vercel
+# frontend and z.ai preview are accepted; a literal "*" would be rejected by
+# browsers for credentialed calls.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=".*",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

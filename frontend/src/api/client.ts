@@ -233,9 +233,16 @@ apiClient.interceptors.response.use(
  * `?token=` query parameter lets the backend fall back to it.
  */
 export function buildWsUrl(path: string): string {
-  const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const url = `${proto}://${window.location.host}${cleanPath}`;
+  // Absolute API host (e.g. Vercel frontend -> InstaBox backend): use it
+  // directly, only swapping the scheme. Same-origin paths stay relative.
+  let url: string;
+  if (/^https?:\/\//i.test(path)) {
+    url = path.replace(/^http/i, 'ws');
+  } else {
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
+    const cleanPath = path.startsWith('/') ? path : `/${path}`;
+    url = `${proto}://${window.location.host}${cleanPath}`;
+  }
   try {
     const token = getStoredToken();
     if (token) {
