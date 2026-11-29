@@ -145,6 +145,28 @@ class AgentService:
         await self._session_repository.delete(session_id)
         logger.info(f"Session {session_id} deleted successfully")
 
+    async def delete_all_sessions(self, user_id: str) -> int:
+        """Delete every session belonging to the user.
+
+        Reuses the per-session repository delete so each removal also
+        publishes the WS 'remove' notification for live sidebar updates.
+        Returns the number of successfully deleted sessions.
+        """
+        logger.info(f"Deleting all sessions for user {user_id}")
+        summaries = await self._session_repository.find_summaries_by_user_id(user_id)
+        total = len(summaries)
+        deleted = 0
+        for summary in summaries:
+            try:
+                await self._session_repository.delete(summary.id)
+                deleted += 1
+            except Exception:
+                logger.exception(
+                    f"Failed to delete session {summary.id} during bulk delete"
+                )
+        logger.info(f"Bulk delete finished for user {user_id}: {deleted}/{total} sessions removed")
+        return deleted
+
     async def update_session_title(self, session_id: str, user_id: str, title: str) -> None:
         """Update a session title, ensuring it belongs to the user"""
         logger.info(f"Updating title for session {session_id} for user {user_id}")

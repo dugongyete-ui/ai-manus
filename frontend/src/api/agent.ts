@@ -104,6 +104,11 @@ export async function deleteSession(sessionId: string): Promise<void> {
   await apiClient.delete<ApiResponse<void>>(`/sessions/${sessionId}`);
 }
 
+export async function deleteAllSessions(): Promise<{ deleted: number }> {
+  const response = await apiClient.delete<ApiResponse<{ deleted: number }>>('/sessions');
+  return response.data?.data ?? { deleted: 0 };
+}
+
 export async function updateSessionTitle(sessionId: string, title: string): Promise<{ session_id: string; title: string }> {
   const response = await apiClient.patch<ApiResponse<{ session_id: string; title: string }>>(
     `/sessions/${sessionId}/title`,

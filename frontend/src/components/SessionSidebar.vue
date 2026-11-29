@@ -318,13 +318,22 @@
                     :class="tasksCollapsed ? '' : 'rotate-180'"
                     stroke="var(--icon-tertiary)" />
                 </div>
-                <button
-                  type="button"
-                  class="relative flex items-center justify-center size-[32px] rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-main)] text-[var(--icon-tertiary)]"
-                  :title="t('Filter')"
-                  @click.stop="toggleFilterMenu">
-                  <ListFilter :size="16" />
-                </button>
+                <div class="flex items-center">
+                  <button
+                    type="button"
+                    class="relative flex items-center justify-center size-[32px] rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-main)] text-[var(--icon-tertiary)]"
+                    :title="t('More options')"
+                    @click.stop="handleTasksMenuClick">
+                    <Ellipsis :size="16" />
+                  </button>
+                  <button
+                    type="button"
+                    class="relative flex items-center justify-center size-[32px] rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-main)] text-[var(--icon-tertiary)]"
+                    :title="t('Filter')"
+                    @click.stop="toggleFilterMenu">
+                    <ListFilter :size="16" />
+                  </button>
+                </div>
               </div>
 
               <div
@@ -436,7 +445,7 @@ import { useDialog } from '../composables/useDialog';
 import { useContextMenu, createMenuItem, createDangerMenuItem } from '../composables/useContextMenu';
 import { ref, computed, onMounted, watch, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { getSessions, connectSessionsListWS } from '../api/agent';
+import { getSessions, connectSessionsListWS, deleteAllSessions } from '../api/agent';
 import { getProjects, createProject, pinProject, updateProject, deleteProject } from '../api/project';
 import { ListSessionItem, ProjectItem } from '../types/response';
 import { useI18n } from 'vue-i18n';
@@ -773,6 +782,44 @@ const selectFilter = (key: TaskFilter) => {
 
 const handleSessionDeleted = (sessionId: string) => {
   sessions.value = sessions.value.filter(session => session.session_id !== sessionId)
+}
+
+/** Tasks header … menu: bulk delete every task with a danger confirmation. */
+const handleTasksMenuClick = (event: MouseEvent) => {
+  event.stopPropagation()
+  if (sessions.value.length === 0) return
+  const target = event.currentTarget as HTMLElement
+  const items = [
+    createDangerMenuItem('delete_all', t('Delete all tasks'), { icon: Trash }),
+  ]
+  showContextMenu('tasks-header', target, items, (key: string) => {
+    if (key === 'delete_all') {
+      handleDeleteAllSessions()
+    }
+  })
+}
+
+const handleDeleteAllSessions = () => {
+  showConfirmDialog({
+    title: t('Delete all tasks?'),
+    content: t('All tasks and their chat history will be permanently deleted. This action cannot be undone.'),
+    confirmText: t('Delete all'),
+    cancelText: t('Cancel'),
+    confirmType: 'danger',
+    onConfirm: async () => {
+      try {
+        await deleteAllSessions()
+        sessions.value = []
+        eventBus.emit('sessions:changed')
+        showSuccessToast(t('All tasks deleted'))
+        if (route.path.startsWith('/chat/') || route.path.startsWith('/project/')) {
+          await router.push('/chat')
+        }
+      } catch {
+        showErrorToast(t('Failed to delete all tasks'))
+      }
+    },
+  })
 }
 
 const handleSessionRenamed = (sessionId: string, title: string) => {

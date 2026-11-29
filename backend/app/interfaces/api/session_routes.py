@@ -60,6 +60,15 @@ async def get_session(
         task_mode=session.task_mode,
     ))
 
+@router.delete("", response_model=APIResponse[dict])
+async def delete_all_sessions(
+    current_user: User = Depends(get_current_user),
+    agent_service: AgentService = Depends(get_agent_service)
+) -> APIResponse[dict]:
+    """Delete all sessions belonging to the current user."""
+    deleted = await agent_service.delete_all_sessions(current_user.id)
+    return APIResponse.success({"deleted": deleted})
+
 @router.delete("/{session_id}", response_model=APIResponse[None])
 async def delete_session(
     session_id: str,
