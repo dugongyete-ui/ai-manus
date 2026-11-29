@@ -1,0 +1,315 @@
+# SKILL — AI Manus on z.ai Sandbox (Operations Playbook)
+
+> **Audience**: AI agent (future sessions) operating the `ai-manus` project inside a
+> z.ai cloud sandbox. Read this ENTIRE file before acting. It encodes every lesson
+> learned the hard way, so you do not repeat the failures.
+
+---
+
+## 0. WHEN TO USE THIS SKILL (trigger conditions)
+
+Use this playbook when ANY of these happen:
+
+- The public preview URL returns **404 / blank white page**.
+- A fresh z.ai sandbox was created and `/home/z/ai-manus` is **missing** (must re-clone).
+- Backend (`:8000` local or InstaBox `:9222`) or frontend (`:3000`) is down.
+- User asks to "restart", "restore", "deploy ulang", "clone ulang", or reports the app is dead.
+- You made code/config changes and need to persist them (they die with the sandbox!).
+
+**Golden rule of verification**: NEVER trust localhost. The user can only see the
+PUBLIC preview URL. All end-to-end verification MUST go through the public URL
+with a real browser (agent-browser), not curl alone.
+
+---
+
+## 1. ARCHITECTURE (mental model — memorize this)
+
+```
+User browser
+   │
+   ▼
+PUBLIC PREVIEW URL (z.ai gateway)
+https://preview-chat-c559b539-ae79-463b-9f2e-1960f25a4b38.space-z.ai
+   │
+   ▼ (gateway forwards to z.ai port 3000)
+FRONTEND: Vue 3 + Vite dev server  @ z.ai :3000
+   │        proxies /api/* and /ws/* to BACKEND_URL (env var at startup)
+   │        (vite.config.ts reads process.env.BACKEND_URL)
+   ▼
+BACKEND: FastAPI  @ InstaBox machine :9222  (NOT on z.ai!)
+https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech
+   │
+   ├──► MongoDB Atlas (users, sessions, messages)  [external]
+   ├──► NVIDIA NIM LLM  (nemotron-3.5-lightning-30b-a3b)  [external]
+   ├──► Tavily search  [external]
+   └──► SANDBOX (tools: browser/shell) = manus-sandbox app @ InstaBox :8080
+            https://8080-agrce4iuwsiqzatqqkfnsz7era.instabox.tech
+            ├── Chromium (CDP internal :8222, Xvfb :99)
+            ├── VNC :6901 (user desktop, noVNC web)
+            └── Redis 127.0.0.1:6379 (InstaBox-local, for task queue/sessions)
+```
+
+Key facts:
+- **The backend does NOT run on z.ai by default.** It runs on the InstaBox machine,
+  managed by supervisord, with code+venv in `/data` (persistent). z.ai only serves
+  the Vite dev server on :3000 which proxies `/api` to InstaBox.
+- **Local backend on z.ai :8000 is a FALLBACK mode only** (`START_LOCAL_BACKEND=1 bash start.sh`).
+- **TaskMode.CHAT (Lite)** = single LLM call, NO sandbox needed.
+  **TaskMode.AGENT** = creates/uses InstaBox sandbox (browser, shell, files).
+- `/data` on InstaBox **survives everything**; `/home/z` on z.ai **dies on sandbox reset**.
+- `/home/sync` on z.ai **also survives resets** — this is where restore scripts live.
+
+---
+
+## 2. CREDENTIALS & ENDPOINTS (single source of truth)
+
+| What | Value |
+|---|---|
+| Public preview URL | `https://preview-chat-c559b539-ae79-463b-9f2e-1960f25a4b38.space-z.ai` |
+| Test login | `galerizaki1@gmail.com` / `admin123` |
+| Frontend (z.ai) | `:3000` Vite (dev), `npm run dev` / `bun run dev` |
+| Backend public (InstaBox) | `https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech` |
+| Sandbox API (InstaBox) | `https://8080-agrce4iuwsiqzatqqkfnsz7era.instabox.tech` |
+| InstaBox key | `bk_qbqey7idfqw6ozpmqsytgvz6ynxo5inrkjmffs7dchj4fgmtcthq` |
+| InstaBox machine | `m_agrce4iuwsiqzatqqkfnsz7era` (id: `agrce4iuwsiqzatqqkfnsz7era`) |
+| VNC (InstaBox) | `https://6901-agrce4iuwsiqzatqqkfnsz7era.instabox.tech` |
+| NVIDIA NIM base | `https://integrate.api.nvidia.com/v1` |
+| NVIDIA NIM key | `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` |
+| NVIDIA NIM model | `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| MongoDB Atlas (see §4.1 for URI!) | user `galerizaki_db_user`, db `manus`, cluster `cluster0.vmiek8b.mongodb.net` |
+| Tavily key | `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` |
+| GitHub token | stored in `/home/sync/gh.token` (also on record; rotate if leaked) |
+| Code repo (origin) | `dugongyete-ui/ai-manus.git`, branch `zai-deploy` |
+| Upstream | `Simpleyyt/ai-manus.git` |
+| Secrets repo (.env) | `dugongyete-ui/ai-manus-deploy.git` (private, contains backend/.env) |
+| RedisLabs | `redis-14320.c334.asia-southeast2-1.gce.cloud.redislabs.com:14320` — **PAUSED, no free tier. fakeredis fallback is the accepted state.** |
+
+Env vars that matter (backend/.env): `SANDBOX_ADDRESS`, `SANDBOX_CDP_URL=ws://localhost:3010`,
+`SANDBOX_VNC_URL=wss://6901-....instabox.tech`, `MONGODB_URI`, `NVIDIA_*`, `TAVILY_API_KEY`.
+
+---
+
+## 3. THE FLOW — fresh z.ai sandbox bootstrap (do IN THIS ORDER)
+
+### Step 0 — Diagnose current state (always start here)
+```bash
+ls /home/z/ai-manus              # does the project exist?
+ls /home/sync                    # restore assets present?
+ps aux | grep -E "vite|uvicorn" | grep -v grep
+curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/     # frontend
+curl -s -o /dev/null -w "%{http_code}" -m 15 https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech/docs   # backend
+```
+Decision tree:
+- Project missing → **Step 1** (restore)
+- Project exists, InstaBox backend 200 → run `bash /home/z/ai-manus/start.sh`, go to **Step 3**
+- Project exists, InstaBox backend dead → revive InstaBox first (§5), then start.sh
+- Everything looks up but user still sees blank → **Step 4** (verify hard) and §4 pitfalls
+
+### Step 1 — Restore the project (re-clone after reset)
+```bash
+bash /home/sync/restore.sh "$(cat /home/sync/gh.token)"
+```
+This script (already battle-tested) will: clone fork branch `zai-deploy` →
+fetch `.env` from secrets repo → `uv venv` + `uv sync` backend deps + fakeredis →
+`bun install` frontend → symlink InstaBox /data home → boot via start.sh.
+If `/home/sync` itself is empty (worst case), rebuild it from §6 below.
+
+### Step 2 — Start services
+```bash
+bash /home/z/ai-manus/start.sh        # frontend :3000 proxying to InstaBox backend
+# fallback (only if InstaBox backend is dead and you need it NOW):
+START_LOCAL_BACKEND=1 bash /home/z/ai-manus/start.sh
+```
+**CRITICAL — background process pitfall**: the interactive shell tool KILLS
+child processes spawned with plain `&` when the tool call ends. `setsid nohup ... &`
+works *most* of the time but is not guaranteed. The RELIABLE way for one-off
+manual starts is the double-fork daemon:
+```bash
+python3 /home/z/ai-manus/scripts/daemon_start.py --name backend \
+  --cmd /home/z/ai-manus/backend/.venv/bin/uvicorn --cwd /home/z/ai-manus/backend \
+  --log /home/z/ai-manus/logs/backend.log --env PYTHONPATH=/home/z/ai-manus/backend \
+  -- app.main:app --host 0.0.0.0 --port 8000
+```
+If a service "dies silently with no log output" — that's the shell tool reaping it.
+Re-launch via daemon_start.py. It is NOT a code bug.
+
+### Step 3 — Smoke-test (curl, still local)
+```bash
+curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/                        # 200
+curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/api/v1/auth/status      # 200 (proxy works)
+curl -s http://localhost:8000/openapi.json | head -c 200                             # only in local-backend mode
+```
+Logs live in `/home/z/ai-manus/logs/` (`backend.log`, `frontend.log`, `cdp-proxy.log`).
+
+### Step 4 — Verify via PUBLIC URL with a real browser (MANDATORY, this is "done")
+```bash
+agent-browser open "https://preview-chat-c559b539-ae79-463b-9f2e-1960f25a4b38.space-z.ai/login"
+agent-browser wait --load networkidle --timeout 20000
+agent-browser snapshot -i          # find email/password fields
+agent-browser fill @e<email> "galerizaki1@gmail.com"
+agent-browser fill @e<pass>  "admin123"
+agent-browser click @e<login>      # then wait, screenshot
+agent-browser screenshot /home/z/ai-manus/logs/verify.png   # and READ the image
+```
+Definition of done (ALL must hold):
+- [ ] Login page renders (screenshot shows form, not white)
+- [ ] After login: toast "Login successful", sidebar with task history loads (MongoDB OK)
+- [ ] Opening an existing chat shows messages
+- [ ] `agent-browser errors` shows no page errors (vite HMR websocket warning = IGNORE, cosmetic §4.3)
+- [ ] Public URL works, user confirmed
+
+### Step 5 — Persist changes (NEVER skip)
+```bash
+cd /home/z/ai-manus
+bash backup.sh                                     # snapshot to /home/sync
+git add -A && git commit -m "..." && git push origin zai-deploy
+# if backend/.env changed: also update secrets repo (§6.3)
+```
+
+---
+
+## 4. KNOWN PITFALLS & THEIR FIXES (each one already cost us an hour)
+
+### 4.1 MongoDB `mongodb+srv://` HANGS the local backend on z.ai  ⚠️ TOP CAUSE OF BLANK/DEAD APP
+z.ai sandbox DNS **does not resolve SRV records**, so `pymongo` with
+`mongodb+srv://` blocks forever at startup ("Waiting for application startup").
+Fix: use the STANDARD scheme with explicit shard hosts:
+```
+MONGODB_URI=mongodb://galerizaki_db_user:<PASSWORD>@ac-sygfbaj-shard-00-00.vmiek8b.mongodb.net:27017,ac-sygfbaj-shard-00-01.vmiek8b.mongodb.net:27017,ac-sygfbaj-shard-00-02.vmiek8b.mongodb.net:27017/manus?ssl=true&replicaSet=atlas-oq6yjk-shard-0&authSource=admin&retryWrites=true&w=majority
+```
+Notes:
+- replicaSet name is `atlas-oq6yjk-shard-0` (NOT `ac-sygfbaj-shard-0` — discover via
+  `directConnection=true` + `admin.command('hello')` if it ever changes).
+- A records resolve fine on z.ai; only SRV is broken.
+- InstaBox backend has its own env — unaffected, but keep secrets-repo `.env` on
+  the standard scheme anyway (§6.3).
+- Diagnostic one-liner: `python3 -c "import socket; print(socket.getaddrinfo('ac-sygfbaj-shard-00-00.vmiek8b.mongodb.net',27017,socket.AF_INET)[0][4])"`
+
+### 4.2 Background processes die silently (shell tool reaping)
+See §Step 2. Symptom: startup completes in log, process gone, curl gives `000`,
+no traceback. Fix: `scripts/daemon_start.py` (double-fork + setsid + exec).
+
+### 4.3 Vite HMR websocket error in browser console = COSMETIC
+`[vite] failed to connect to websocket` behind the preview gateway is expected in
+dev mode (HMR only). It does NOT affect the app. Do not chase it. (Production
+Vercel builds don't have it at all.)
+
+### 4.4 First screenshot can be blank white (render race)
+Screenshot immediately after `open` may capture pre-mount state. Always
+`wait --load networkidle` then re-screenshot before concluding "blank page".
+If DOM has content (`document.body.innerHTML.length > 1000`) but screenshot is
+white → it was the race, take another screenshot.
+
+### 4.5 Redis warning "Redis unavailable - using fakeredis fallback" = NORMAL
+RedisLabs is paused (no free tier). Backend falls back to in-memory fakeredis and
+retries every 60s. This is the accepted steady state. Do not "fix" it by removing
+redis code; if user wants real Redis later, options: Upstash free tier, or
+redis-server inside InstaBox /data.
+
+### 4.6 WS 403 on chat websocket
+Cross-origin iframe has no cookies — frontend `buildWsUrl()` appends `?token=`.
+Already implemented; if you see 403 again, check the token plumbing, not CORS.
+
+### 4.7 Vite preview-domain rejection
+`vite.config.ts` has `allowedHosts` for the preview domain. If z.ai changes the
+preview hostname pattern, update `allowedHosts` (symptom: "Blocked host" page).
+
+### 4.8 AI output leaking `<think>` or `**markdown**`
+Server-side `strip_reasoning()` in
+`backend/app/infrastructure/external/llm/langchain_llm.py` handles it. Keep it.
+
+### 4.9 Mobile sidebar line artifact
+`SessionSidebar.vue` switches to overlay drawer under 768px (`isMobileViewport`).
+Desktop keeps 52px rail. Don't "simplify" this back.
+
+---
+
+## 5. INSTABOX OPERATIONS (backend & sandbox machine)
+
+Run shell commands on the InstaBox machine via its sandbox API:
+```bash
+curl -s -m 20 "https://8080-agrce4iuwsiqzatqqkfnsz7era.instabox.tech/api/v1/shell/exec" \
+  -X POST -H "Content-Type: application/json" \
+  -d '{"id":"any-session-id","exec_dir":"/data","command":"<shell command>"}'
+# response JSON: .data.output
+```
+Layout on InstaBox (all under persistent `/data`):
+- `/data/manus-backend/`   — FastAPI backend code + `.venv`, runs uvicorn :9222
+- `/data/manus-sandbox/`   — sandbox app :8080 + `supervisord.conf` + Chromium CDP :8222
+- `/data/redis/`           — local redis data
+- `/data/home` → symlinked to `/home/ubuntu`
+- User-level supervisord manages: xvfb(:99), chromium(CDP :8222), sandbox(:8080),
+  backend(:9222), VNC(:6901), redis.
+
+Restart backend on InstaBox:
+```bash
+# via the exec API:
+supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-backend
+# or: kill the uvicorn :9222 process — supervisord auto-restarts it (autorestart=true)
+```
+Sync code to InstaBox backend after code changes: push to GitHub fork, then on
+InstaBox `cd /data/manus-backend && git pull && supervisorctl restart` (or re-tar
+and upload — see repo docs / previous sessions).
+
+---
+
+## 6. PERSISTENCE MODEL (what survives what)
+
+| Location | Survives z.ai reset? | Contents |
+|---|---|---|
+| `/home/z/ai-manus` | ❌ NO | working code (restorable from GitHub) |
+| `/home/sync` | ✅ YES | `gh.token`, `restore.sh`, `backup.sh`, `ai-manus-backup/` (git bundles + env snapshots, keep 10) |
+| InstaBox `/data` | ✅ YES (machine persists) | backend code+venv, sandbox, redis, home |
+| GitHub fork `dugongyete-ui/ai-manus` (branch `zai-deploy`) | ✅ forever | canonical code |
+| Secrets repo `dugongyete-ui/ai-manus-deploy` | ✅ forever | backend `.env` |
+
+### 6.1 Backup (after ANY meaningful change)
+```bash
+bash /home/z/ai-manus/backup.sh
+```
+
+### 6.2 Disaster recovery (fresh sandbox)
+```bash
+bash /home/sync/restore.sh "$(cat /home/sync/gh.token)"
+```
+
+### 6.3 Updating the secrets-repo `.env` (when backend env changes)
+```bash
+TOKEN=$(cat /home/sync/gh.token)
+rm -rf /tmp/ai-manus-deploy && git clone -q "https://${TOKEN}@github.com/dugongyete-ui/ai-manus-deploy.git" /tmp/ai-manus-deploy
+cp /home/z/ai-manus/backend/.env /tmp/ai-manus-deploy/.env
+cd /tmp/ai-manus-deploy && git add .env && git commit -m "sync env" && git push
+```
+
+---
+
+## 7. OPTIONAL: FRONTEND ON VERCEL (backend stays on InstaBox)
+```bash
+bash /home/z/ai-manus/scripts/deploy-vercel.sh --prod    # needs VERCEL_TOKEN or prior `vercel login`
+```
+Builds with `VITE_API_URL=https://9222-....instabox.tech` so the SPA calls the
+backend directly (CORS already enabled, WS auth via `?token=`). After this,
+the z.ai preview only hosts the dev frontend; Vercel URL is the prod one.
+
+---
+
+## 8. CODE MAP (where things live)
+- `backend/app/main.py` — FastAPI lifespan (Mongo → Beanie → Redis)
+- `backend/app/domain/services/agent_domain_service.py` — CHAT vs AGENT mode, sandbox bootstrap
+- `backend/app/domain/services/agent_task_runner.py` — task execution (`_run_chat` for Lite mode)
+- `backend/app/infrastructure/external/llm/langchain_llm.py` — `strip_reasoning()`
+- `backend/app/infrastructure/storage/{mongodb,redis}.py` — DB/redis clients
+- `backend/app/infrastructure/external/sandbox/` — InstaBox provider (browser/shell tools)
+- `frontend/src/pages/ChatPage.vue` — main chat UI (mobile hamburger, message column)
+- `frontend/src/components/SessionSidebar.vue` — sidebar + mobile drawer
+- `frontend/src/components/toolViews/` — tool renderers (browser screenshot, shell terminal)
+- `frontend/vite.config.ts` — proxy + allowedHosts
+- `mini-services/cdp-proxy/` — CDP relay :3010 (local-backend mode only; upstream → InstaBox :9222)
+
+## 9. DEFINITION OF DONE (checklist before telling the user "selesai")
+1. Lint clean if code changed.
+2. Services up and verified through the PUBLIC URL with agent-browser (login + chat visible).
+3. Screenshot read with your own eyes (not assumed).
+4. Changes committed & pushed to `origin/zai-deploy`.
+5. `bash backup.sh` executed.
+6. Report to user in plain language: what broke, what you fixed, proof (describe what's on screen).
