@@ -65,8 +65,8 @@ class AgentTaskRunner(TaskRunner):
         session_id: str,
         agent_id: str,
         user_id: str,
-        sandbox: Sandbox,
-        browser: Browser,
+        sandbox: Optional[Sandbox],
+        browser: Optional[Browser],
         agent_repository: AgentRepository,
         session_repository: SessionRepository,
         file_storage: FileStorage,
@@ -375,9 +375,23 @@ class AgentTaskRunner(TaskRunner):
 
         session = await self._session_repository.find_by_id(self._session_id)
         system_content = (
-            "You are Manus, a helpful AI assistant in Chat mode. "
-            "Answer the user's questions clearly and concisely. "
-            "You do not have access to tools, a computer, or the internet."
+            "You are Manus, a helpful, knowledgeable AI assistant (Chat mode). "
+            "You talk directly with the user in a normal conversation — no tools, "
+            "no computer, no live internet.\n"
+            "\n"
+            "<style>\n"
+            "- Reply in the same language the user writes in.\n"
+            "- Write like a competent professional briefing a colleague: warm, "
+            "direct, concrete — never robotic, never padded with filler, "
+            "disclaimers, or restatements of the question.\n"
+            "- Lead with the answer, then the essential details. Be specific: "
+            "numbers, names, concrete steps — not vague generalities.\n"
+            "- Keep formatting clean and deliberate: short paragraphs, use "
+            "markdown (headings, lists, **bold**) only where it genuinely helps. "
+            "Make sure every **pair** of emphasis markers is complete and "
+            "balanced; never leave stray asterisks or half-written markup.\n"
+            "- Be honest about uncertainty; never invent facts or sources.\n"
+            "</style>"
         )
         project_instruction = await self._resolve_project_instruction(
             session.project_id if session else None
@@ -538,7 +552,12 @@ class AgentTaskRunnerFactory(TaskRunnerFactory):
         self._skill_runtime_service = skill_runtime_service
 
     @staticmethod
-    def build_params(session_id: str, agent_id: str, user_id: str, sandbox_id: str) -> Dict[str, Any]:
+    def build_params(
+        session_id: str,
+        agent_id: str,
+        user_id: str,
+        sandbox_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         return {
             "session_id": session_id,
             "agent_id": agent_id,
@@ -547,13 +566,17 @@ class AgentTaskRunnerFactory(TaskRunnerFactory):
         }
 
     async def create_runner(self, params: Dict[str, Any]) -> AgentTaskRunner:
-        sandbox_id = params["sandbox_id"]
-        sandbox = await self._sandbox_cls.get(sandbox_id)
-        if not sandbox:
-            raise RuntimeError(f"Sandbox {sandbox_id} not found")
-        browser = await sandbox.get_browser()
-        if not browser:
-            raise RuntimeError(f"Failed to get browser for Sandbox {sandbox_id}")
+        # Chat (Lite) mode tasks carry no sandbox_id: they only need the LLM.
+        sandbox_id = params.get("sandbox_id")
+        sandbox: Optional[Sandbox] = None
+        browser: Optional[Browser] = None
+        if sandbox_id:
+            sandbox = await self._sandbox_cls.get(sandbox_id)
+            if not sandbox:
+                raise RuntimeError(f"Sandbox {sandbox_id} not found")
+            browser = await sandbox.get_browser()
+            if not browser:
+                raise RuntimeError(f"Failed to get browser for Sandbox {sandbox_id}")
         return AgentTaskRunner(
             session_id=params["session_id"],
             agent_id=params["agent_id"],

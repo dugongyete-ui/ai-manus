@@ -6,6 +6,12 @@
       <div ref="observerRef"
         class="flex h-[56px] w-full shrink-0 items-center justify-between py-[12px] md:px-[24px] ps-[16px] pe-[20px] md:ps-[16px] md:pe-[20px] gap-1 border-b sticky top-0 z-10 flex-shrink-0 [-webkit-app-region:drag] bg-[var(--background-gray-main)] border-[var(--border-main)]">
         <div class="flex min-w-0 flex-1 items-center gap-1">
+          <button type="button"
+            class="flex items-center justify-center size-8 rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-light)] md:hidden"
+            :title="t('Toggle sidebar')" aria-label="Toggle sidebar"
+            @click="toggleSessionSidebar">
+            <PanelLeft class="size-[18px] text-[var(--icon-secondary)]" :size="18" />
+          </button>
           <div class="flex items-center pointer-events-auto relative" ref="modeMenuRef">
             <button
               type="button"
@@ -151,7 +157,7 @@
       </div>
 
       <!-- Official message column (CDP session detail): px-[24px] sm:max-w-[810px] sm:min-w-[360px] -->
-      <div class="mx-auto w-full max-w-full px-[24px] sm:max-w-[810px] sm:min-w-[360px] flex flex-col flex-1">
+      <div class="mx-auto w-full max-w-full px-[16px] sm:px-[24px] sm:max-w-[810px] sm:min-w-[360px] flex flex-col flex-1">
         <div class="flex flex-col w-full gap-[12px] pb-[80px] pt-[12px] flex-1 overflow-y-auto">
           <ChatMessage v-for="(message, index) in messages" :key="index" :message="message"
             :hideHeader="isConsecutiveAssistant(messages, index)"
@@ -210,7 +216,7 @@ import { useAgentEvents } from '../composables/useAgentEvents';
 import { useSessionPhase } from '../composables/useSessionPhase';
 import { isComputerPanelTool } from '../constants/tool';
 import ComputerPanel from '../components/ComputerPanel.vue'
-import { ArrowDown, FileSearch, Lock, Globe, Link, Check, Ellipsis, Pencil, Star, Trash, FolderPlus, Folder, FolderSync, Pin, ChevronDown, CircleHelp } from 'lucide-vue-next';
+import { ArrowDown, FileSearch, Lock, Globe, Link, Check, Ellipsis, Pencil, Star, Trash, FolderPlus, Folder, FolderSync, Pin, ChevronDown, CircleHelp, PanelLeft } from 'lucide-vue-next';
 import ShareIcon from '@/components/icons/ShareIcon.vue';
 import { showErrorToast, showSuccessToast } from '../utils/toast';
 import type { FileInfo } from '../api/file';
@@ -221,12 +227,14 @@ import { SessionStatus, type ProjectItem } from '../types/response';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import LoadingIndicator from '@/components/ui/LoadingIndicator.vue';
 import { useContextMenu, createMenuItem, createDangerMenuItem, createSeparator, createSubmenuItem } from '../composables/useContextMenu';
+import { useSessionSidebar } from '../composables/useSessionSidebar';
 import { useDialog } from '../composables/useDialog';
 import { getProjects, createProject } from '../api/project';
 import { eventBus } from '../utils/eventBus';
 
 const router = useRouter()
 const { t } = useI18n()
+const { toggleSessionSidebar } = useSessionSidebar()
 const { showSessionFileList } = useSessionFileList()
 const { hideFilePreviewer } = useFilePreviewer()
 const { showConfirmDialog, showInputDialog } = useDialog();

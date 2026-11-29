@@ -1,7 +1,7 @@
 from typing import Optional, AsyncGenerator, List
 import logging
 from datetime import datetime
-from app.domain.models.session import Session, SessionStatus
+from app.domain.models.session import Session, SessionStatus, TaskMode
 from app.domain.external.sandbox import Sandbox
 from app.domain.external.search import SearchEngine
 from app.domain.models.event import BaseEvent, ErrorEvent, DoneEvent, MessageEvent, WaitEvent, AgentEvent
@@ -52,12 +52,15 @@ class AgentDomainService:
         logger.info("All agents closed successfully")
 
     async def _create_task(self, session: Session) -> Task:
-        """Create a new agent task"""
+        """Create a new agent task."""
+        is_chat = session.task_mode == TaskMode.CHAT
         sandbox = None
         sandbox_id = session.sandbox_id
         if sandbox_id:
             sandbox = await self._sandbox_cls.get(sandbox_id)
-        if not sandbox:
+        # Chat (Lite) mode never touches the sandbox: replies are single-shot
+        # LLM calls, so the task can run even when no sandbox is reachable.
+        if not sandbox and not is_chat:
             sandbox = await self._sandbox_cls.create()
             session.sandbox_id = sandbox.id
             await self._session_repository.save(session)
@@ -66,7 +69,7 @@ class AgentDomainService:
             session_id=session.id,
             agent_id=session.agent_id,
             user_id=session.user_id,
-            sandbox_id=session.sandbox_id,
+            sandbox_id=session.sandbox_id if not is_chat else None,
         )
         task = self._task_cls.create(params)
         session.task_id = task.id

@@ -1,7 +1,7 @@
 <template>
   <nav
-    class="bg-[var(--background-nav)] flex flex-col transition-[width,transform] duration-200 h-full border-e border-[var(--border-main)] flex-shrink-0"
-    :style="'width: ' + (isSessionSidebarShow ? 300 : 52) + 'px'">
+    class="bg-[var(--background-nav)] flex flex-col transition-[width,transform] duration-200 h-full border-e border-[var(--border-main)] flex-shrink-0 max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-[100] max-md:overflow-hidden max-md:border-e-0 max-md:shadow-[0px_8px_32px_0px_var(--shadow-S)]"
+    :style="sidebarStyle">
     <div class="flex flex-col flex-1 min-h-0">
 
       <!-- Header — official: h-56 ps-12 pe-10; Search + Collapse on the right -->
@@ -410,6 +410,11 @@
       </div>
     </div>
   </nav>
+  <!-- Mobile drawer backdrop: tap to close -->
+  <div v-if="isMobileViewport && isSessionSidebarShow"
+    class="fixed inset-0 z-[99] bg-black/30 md:hidden"
+    aria-hidden="true"
+    @click="toggleSessionSidebar"></div>
   <SearchDialog
     :visible="showSearch"
     :sessions="sessions"
@@ -448,6 +453,23 @@ const { showInputDialog, showConfirmDialog } = useDialog()
 const { showContextMenu } = useContextMenu()
 const route = useRoute()
 const router = useRouter()
+
+// Mobile: sidebar becomes a full overlay drawer (width 0 when collapsed),
+// desktop keeps the official 52px rail. Prevents stray edge lines on phones.
+const isMobileViewport = ref(false)
+const updateViewport = () => { isMobileViewport.value = window.innerWidth < 768 }
+const sidebarStyle = computed(() => ({
+  width: isMobileViewport.value
+    ? (isSessionSidebarShow.value ? '300px' : '0px')
+    : (isSessionSidebarShow.value ? 300 : 52) + 'px'
+}))
+onMounted(() => {
+  updateViewport()
+  window.addEventListener('resize', updateViewport)
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', updateViewport)
+})
 
 const sessions = ref<ListSessionItem[]>([])
 const projects = ref<ProjectItem[]>([])

@@ -6,6 +6,7 @@ inside the infrastructure layer, so the domain agents depend only on the
 :class:`app.domain.external.llm.LLM` Protocol and domain message types.
 """
 import logging
+import re
 from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
@@ -33,6 +34,23 @@ logger = logging.getLogger(__name__)
 # exposes a provider/model namespace (e.g. ``anthropic/claude-sonnet-4.5``)
 # over an OpenAI-compatible API, so it plugs into LangChain's OpenAI chat model.
 ORCAROUTER_API_BASE = "https://api.orcarouter.ai/v1"
+
+# Reasoning models (e.g. NVIDIA nemotron) emit <think>...</think> traces in
+# content. Never leak them to users; strip closed blocks, truncated blocks
+# (no closing tag — typically cut by max_tokens), and stray opening tags.
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_THINK_TRUNCATED_RE = re.compile(r"<think>.*\Z", re.DOTALL | re.IGNORECASE)
+_THINK_OPEN_TAG_RE = re.compile(r"</?think>", re.IGNORECASE)
+
+
+def strip_reasoning(text: str) -> str:
+    """Remove reasoning traces from model output, leaving clean answer text."""
+    if not text or "<think" not in text.lower():
+        return text
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    cleaned = _THINK_TRUNCATED_RE.sub("", cleaned)
+    cleaned = _THINK_OPEN_TAG_RE.sub("", cleaned)
+    return cleaned.strip()
 
 
 class LangchainLLM:
@@ -126,7 +144,7 @@ class LangchainLLM:
             content = ""
         else:
             content = str(raw)
-        return LLMMessage.assistant(content=content, tool_calls=tool_calls)
+        return LLMMessage.assistant(content=strip_reasoning(content), tool_calls=tool_calls)
 
     # ------------------------------------------------------------------
     # LLM Protocol
