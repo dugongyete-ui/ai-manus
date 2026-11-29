@@ -1,3 +1,6 @@
+import { onMounted, onUnmounted, ref } from 'vue'
+import type { Ref } from 'vue'
+
 export type ThemeMode = 'light' | 'dark' | 'auto'
 
 const THEME_STORAGE_KEY = 'manus-theme-mode'
@@ -70,4 +73,42 @@ export function isDocumentDark(): boolean {
     document.documentElement.classList.contains('dark')
     || document.body.classList.contains('dark')
   )
+}
+
+/**
+ * Reactive theme handle for standalone pages (e.g. LandingPage):
+ * `const { theme, toggleTheme } = useTheme()`.
+ * `theme` is the *resolved* mode ('light' | 'dark') and stays in sync with
+ * system preference changes while the component is mounted.
+ */
+export function useTheme(): { theme: Ref<'light' | 'dark'>; toggleTheme: () => void } {
+  const theme = ref<'light' | 'dark'>(isDocumentDark() ? 'dark' : 'light')
+
+  const sync = () => {
+    theme.value = isDocumentDark() ? 'dark' : 'light'
+  }
+
+  const mediaHandler = () => sync()
+
+  onMounted(() => {
+    sync()
+    // Track system changes; setThemeMode('auto') keeps the class in sync.
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', mediaHandler)
+    }
+  })
+
+  onUnmounted(() => {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').removeEventListener('change', mediaHandler)
+    }
+  })
+
+  const toggleTheme = () => {
+    const next: ThemeMode = theme.value === 'dark' ? 'light' : 'dark'
+    setThemeMode(next)
+    theme.value = next
+  }
+
+  return { theme, toggleTheme }
 }

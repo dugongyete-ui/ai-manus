@@ -1,7 +1,9 @@
 from typing import Any, Dict, Optional, AsyncGenerator, List, Type
 import asyncio
+import json
 import logging
 import os
+import re
 import debugpy
 from pydantic import TypeAdapter
 from app.domain.models.message import Message, RequiredSkill, LLMMessage, Role
@@ -43,6 +45,40 @@ from app.domain.services.prompts.system import format_project_instructions
 from app.application.services.skill_runtime_service import SkillRuntimeService
 
 logger = logging.getLogger(__name__)
+
+AGENT_MODE_REQUEST_ACTION = "request_agent_mode"
+
+
+def _parse_agent_mode_request(content: str) -> Optional[dict]:
+    """Detect the chat-mode agent gate marker.
+
+    The chat-mode LLM is instructed to reply with a JSON object
+    ``{"action": "request_agent_mode", ...}`` when the user's message is a
+    task that needs real agent capabilities (tools/internet). Returns the
+    parsed dict, or None for a normal reply. Tolerates code fences and
+    surrounding prose.
+    """
+    if not content or AGENT_MODE_REQUEST_ACTION not in content:
+        return None
+
+    candidates: List[str] = []
+    # 1) fenced ```json ... ``` blocks
+    for m in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", content, re.DOTALL):
+        candidates.append(m.group(1))
+    # 2) bare JSON objects
+    for m in re.finditer(r"\{[^\{\}]*\}", content, re.DOTALL):
+        candidates.append(m.group(0))
+    # 3) the whole content
+    candidates.append(content.strip())
+
+    for raw in candidates:
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("action") == AGENT_MODE_REQUEST_ACTION:
+            return data
+    return None
 
 
 def _required_skills_from_event(event: MessageEvent) -> List[RequiredSkill]:
@@ -391,7 +427,37 @@ class AgentTaskRunner(TaskRunner):
             "Make sure every **pair** of emphasis markers is complete and "
             "balanced; never leave stray asterisks or half-written markup.\n"
             "- Be honest about uncertainty; never invent facts or sources.\n"
-            "</style>"
+            "</style>\n"
+            "\n"
+            "<agent_mode_gate>\n"
+            "You are running in Chat mode WITHOUT tools: no live internet, no\n"
+            "browser, no computer, no file creation. If the user's message is a\n"
+            "TASK that can only be done properly with those capabilities — for\n"
+            "example: searching the web for current/latest news or prices, browsing\n"
+            "a website, gathering recent information about something, creating or\n"
+            "editing files/documents/slides/images, writing and running code, or\n"
+            "any multi-step computer work — DO NOT answer it from memory.\n"
+            "\n"
+            "Instead reply with ONLY this JSON object and nothing else (no markdown\n"
+            "fence, no explanation):\n"
+            "{\"action\": \"request_agent_mode\", \"task\": \"<the user's task restated\n"
+            "briefly, in the user's language\", \"message\": \"<1-2 friendly sentences\n"
+            "in the user's language explaining this needs Agent mode and asking\n"
+            "whether to run it there\", \"confirm_label\": \"<short button label in\n"
+            "the user's language, e.g. 'Lanjutkan mode Agent'/'Continue in Agent\n"
+            "mode'>\", \"cancel_label\": \"<short button label in the user's language,\n"
+            "e.g. 'Batal'/'Cancel'>\"}\n"
+            "\n"
+            "Gate rules:\n"
+            "- Casual questions, explanations, advice, brainstorming, text\n"
+            "  writing/editing/translation, and math you can do reliably → answer\n"
+            "  normally (do NOT emit the JSON).\n"
+            "- Anything asking for things AFTER your knowledge cutoff — 'terbaru',\n"
+            "  'latest', news, scores, prices, weather, 'search', 'carikan' with\n"
+            "  recent info → emit the JSON.\n"
+            "- When unsure whether tools are truly needed, answer normally; only\n"
+            "  gate clear tool work.\n"
+            "</agent_mode_gate>"
         )
         project_instruction = await self._resolve_project_instruction(
             session.project_id if session else None
@@ -427,6 +493,31 @@ class AgentTaskRunner(TaskRunner):
             title = message.message.strip().replace("\n", " ")[:50]
             if title:
                 yield TitleEvent(title=title)
+
+        # Agent-mode gate: the chat LLM may request escalation for tool work.
+        gate = _parse_agent_mode_request(content)
+        if gate:
+            confirmation = str(gate.get("message") or "").strip() or (
+                "This task needs Agent mode (internet & tools). "
+                "Do you want to continue in Agent mode?"
+            )
+            task_text = str(gate.get("task") or "").strip() or message.message
+            yield MessageEvent(
+                role="assistant",
+                message=confirmation,
+                metadata={
+                    "agent_mode_request": True,
+                    "task": task_text,
+                    "confirm_label": str(gate.get("confirm_label") or "").strip() or "Continue in Agent mode",
+                    "cancel_label": str(gate.get("cancel_label") or "").strip() or "Cancel",
+                },
+            )
+            yield DoneEvent()
+            logger.info(
+                f"Agent {self._agent_id} chat-mode gate: requested agent mode "
+                f"for task: {task_text[:80]}"
+            )
+            return
 
         yield MessageEvent(role="assistant", message=content)
         yield DoneEvent()

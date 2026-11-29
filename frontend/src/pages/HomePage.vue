@@ -206,7 +206,18 @@ const handleSuggestionClick = (suggestion: Suggestion) => {
 };
 
 const applyPendingHomeDraft = async () => {
-  const draft = consumePendingHomeDraft();
+  let draft = consumePendingHomeDraft();
+  if (!draft) {
+    // Landing-page fallback: prompt stashed in localStorage before auth
+    // (survives the login page-load), e.g. "dzeck_pending_prompt".
+    try {
+      const pending = localStorage.getItem('dzeck_pending_prompt');
+      if (pending && pending.trim()) {
+        draft = { before: pending.trim(), skill: { skillId: '', name: '' }, after: '' };
+      }
+      localStorage.removeItem('dzeck_pending_prompt');
+    } catch { /* ignore */ }
+  }
   if (!draft) return;
   await nextTick();
   chatBoxRef.value?.seedDraft(draft);

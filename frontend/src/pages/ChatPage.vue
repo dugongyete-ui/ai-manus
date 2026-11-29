@@ -165,7 +165,10 @@
             :showCopyActions="shouldShowAssistantCopyActionsAt(index)"
             :isLastBeforeUser="isAssistantLastBeforeUser(index)"
             :step-connects-to-next="isStepConnectedToNext(messages, index)"
-            @toolClick="handleToolClick" />
+            :agent-mode-request="agentModeRequestAt(index)"
+            @toolClick="handleToolClick"
+            @agent-accept="handleAgentAccept"
+            @agent-cancel="handleAgentCancel" />
           <ChatWaitingContinue
             :visible="showWaitingContinue"
             :copy-text="lastAssistantPlainText" />
@@ -394,6 +397,39 @@ const shouldShowAssistantCopyActionsAt = (index: number) =>
 
 const isAssistantLastBeforeUser = (index: number) =>
   isAssistantLastBeforeUserMsg(messages.value, index);
+
+/**
+ * Chat→Agent mode confirmation: only offered on the LAST assistant message
+ * while the session is still in chat mode and idle. Once the user answers
+ * (or the agent starts), later messages make this return null — so buttons
+ * disappear naturally, including after reload.
+ */
+const agentModeRequestAt = (index: number) => {
+  const m = messages.value[index];
+  if (m?.type !== 'assistant') return null;
+  const meta = (m.content as MessageContent).metadata;
+  if (!meta?.agent_mode_request) return null;
+  if (index !== lastAssistantIndex.value) return null;
+  if (taskMode.value !== 'chat') return null;
+  if (isBusy.value || phase.value === 'running' || phase.value === 'pending') return null;
+  return {
+    task: meta.task || '',
+    confirmLabel: meta.confirm_label,
+    cancelLabel: meta.cancel_label,
+  };
+};
+
+const handleAgentAccept = async (task: string) => {
+  if (!sessionId.value || !task) return;
+  // Flip the session to Agent mode first (PATCH), then dispatch the task.
+  await setTaskMode('agent');
+  await chat(task);
+};
+
+const handleAgentCancel = async (_task: string) => {
+  if (!sessionId.value) return;
+  await chat(t("Never mind — let's keep chatting here instead."));
+};
 
 // Shared agent event -> message list conversion
 const { handleEvent: handleAgentEvent } = useAgentEvents(
@@ -984,7 +1020,7 @@ const handleMoreClick = async (event: MouseEvent | KeyboardEvent) => {
           if (!sessionId.value) return;
           agentApi.deleteSession(sessionId.value).then(() => {
             showSuccessToast(t('Deleted successfully'));
-            router.push('/');
+            router.push('/chat');
           }).catch(() => {
             showErrorToast(t('Failed to delete session'));
           });

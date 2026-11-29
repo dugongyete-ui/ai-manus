@@ -58,6 +58,13 @@ export interface MessageEventData extends BaseEventData {
   attachments: FileInfo[];
   /** Skill chips invoked with this user turn (composer → chat detail). */
   required_skills?: { id: string; name: string }[];
+  /** Structured UI hints (e.g. chat→agent mode confirmation buttons). */
+  metadata?: {
+    agent_mode_request?: boolean;
+    task?: string;
+    confirm_label?: string;
+    cancel_label?: string;
+  } | null;
 }
 
 export interface ErrorEventData extends BaseEventData {

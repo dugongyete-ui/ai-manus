@@ -419,7 +419,7 @@ const confirmDelete = () => {
         eventBus.emit('projects:changed')
         eventBus.emit('sessions:changed')
         showSuccessToast(t('Project deleted'))
-        await router.push('/')
+        await router.push('/chat')
       } catch (e) {
         console.error(e)
         showErrorToast(t('Failed to update project'))

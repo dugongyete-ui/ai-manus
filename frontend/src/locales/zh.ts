@@ -245,6 +245,8 @@ export default {
   // Dialog
   'Confirm': '确认',
   'Cancel': '取消',
+  'Continue in Agent mode': '继续使用 Agent 模式',
+  "Never mind — let's keep chatting here instead.": '没关系——我们在这里继续聊天就好。',
   'Close Dialog': '关闭对话框',
   'Are you sure you want to delete this session?': '确定要删除该会话吗？',
   'The chat history of this session cannot be recovered after deletion.': '删除后将无法恢复该会话的聊天记录。',

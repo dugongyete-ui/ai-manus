@@ -266,6 +266,24 @@ curl -sI https://<preview>/src/pages/ChatPage.vue
 ```
 If you ever see this again: you are (back) on dev mode. Switch to preview.
 
+### 4.11 z.ai platform auto-starts its Next.js demo on :3000 ⚠️ (hit 2026-11-29)
+A fresh sandbox auto-runs the template project `/home/z/my-project`
+(`bun run dev` → `next dev -p 3000`). `vite preview --strictPort` then dies
+with "Port 3000 is already in use" and the restore's health check (`curl
+:3000`) passes anyway — the public URL silently serves the WRONG app (Next.js
+HTML, `/api/*` returns 404 HTML).
+
+Diagnostic signature:
+```
+curl -s http://localhost:3000/api/v1/auth/status | head -c 120   # Next.js HTML?
+curl -s http://localhost:3000/ | grep -c 'id="app"'              # 0 = wrong app (Vue root is id=app)
+ps aux | grep 'next dev'                                          # platform demo running
+```
+Fix: kill the platform dev server (`fuser -k 3000/tcp` + `pkill -f "next dev"`),
+then start preview via `scripts/daemon_start.py`. `start.sh` step [1/5] does
+this automatically now (plus a post-start guard that re-launches preview if
+`id="app"` is missing from the response).
+
 ---
 
 ## 5. INSTABOX OPERATIONS (backend & sandbox machine)
@@ -350,11 +368,26 @@ the z.ai preview only hosts the dev frontend; Vercel URL is the prod one.
 ## 8. CODE MAP (where things live)
 - `backend/app/main.py` — FastAPI lifespan (Mongo → Beanie → Redis)
 - `backend/app/domain/services/agent_domain_service.py` — CHAT vs AGENT mode, sandbox bootstrap
-- `backend/app/domain/services/agent_task_runner.py` — task execution (`_run_chat` for Lite mode)
+- `backend/app/domain/services/agent_task_runner.py` — task execution (`_run_chat` for Lite mode;
+  contains the **agent-mode gate**: chat-mode replies that look like tool work
+  return `{"action":"request_agent_mode",...}` JSON which the runner converts
+  into a MessageEvent with `metadata.agent_mode_request` → frontend renders
+  "Continue in Agent mode / Cancel" buttons)
 - `backend/app/infrastructure/external/llm/langchain_llm.py` — `strip_reasoning()`
 - `backend/app/infrastructure/storage/{mongodb,redis}.py` — DB/redis clients
 - `backend/app/infrastructure/external/sandbox/` — InstaBox provider (browser/shell tools)
-- `frontend/src/pages/ChatPage.vue` — main chat UI (mobile hamburger, message column)
+- `frontend/src/pages/LandingPage.vue` — public marketing page at `/` (Dzeck brand;
+  prompt typed there is stored via `setPendingHomeMessage` + localStorage
+  `dzeck_pending_prompt` and pre-fills the home ChatBox after login)
+- `frontend/src/pages/ChatPage.vue` — main chat UI (mobile hamburger, message column;
+  `agentModeRequestAt()` gates the confirmation buttons to the last assistant
+  message in chat mode while idle; accept = PATCH `/sessions/{id}/mode` → agent
+  then re-send task)
+- `frontend/src/components/ChatBox.vue` — TipTap composer; Enter behavior:
+  desktop = send / Shift+Enter = newline; touch devices (`pointer: coarse`)
+  = Enter newline, send via button
+- `frontend/src/components/icons/DzeckLogoMark.vue` — official brand mark (logo.svg);
+  `ManusLogoMark.vue` and `ManusLogoTextIcon.vue` are kept-name wrappers around it
 - `frontend/src/components/SessionSidebar.vue` — sidebar + mobile drawer
 - `frontend/src/components/toolViews/` — tool renderers (browser screenshot, shell terminal)
 - `frontend/vite.config.ts` — proxy + allowedHosts

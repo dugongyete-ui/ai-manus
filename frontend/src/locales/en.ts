@@ -245,6 +245,8 @@ export default {
   // Dialog
   'Confirm': 'Confirm',
   'Cancel': 'Cancel',
+  'Continue in Agent mode': 'Continue in Agent mode',
+  "Never mind — let's keep chatting here instead.": "Never mind — let's keep chatting here instead.",
   'Close Dialog': 'Close Dialog',
   'Are you sure you want to delete this session?': 'Are you sure you want to delete this session?',
   'The chat history of this session cannot be recovered after deletion.': 'The chat history of this session cannot be recovered after deletion.',

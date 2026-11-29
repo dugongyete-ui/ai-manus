@@ -8,6 +8,11 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     {
+      // Public marketing landing page (Dzeck) — entry point for signed-out visitors.
+      path: '/',
+      component: () => import('../pages/LandingPage.vue')
+    },
+    {
       path: '/library',
       component: () => import('../pages/MainLayout.vue'),
       meta: { requiresAuth: true },
@@ -39,7 +44,7 @@ export const router = createRouter({
         {
           path: '',
           component: () => import('../pages/HomePage.vue'),
-          alias: ['/', '/home'],
+          alias: ['/home'],
           meta: { requiresAuth: true }
         },
         {
@@ -89,12 +94,13 @@ router.beforeEach(async (to, _, next) => {
   }
 
   if (to.path === '/login') {
+    // Signed-in (or auth-free) users go straight to the app, not the landing page.
     if (authProvider === 'none') {
-      next('/')
+      next('/chat')
       return
     }
     if (hasToken) {
-      next('/')
+      next('/chat')
       return
     }
   }

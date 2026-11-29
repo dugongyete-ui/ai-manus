@@ -108,6 +108,9 @@ class MessageEvent(BaseEvent):
     message: str
     attachments: Optional[List[FileInfo]] = None
     required_skills: Optional[List[dict]] = None
+    # Structured UI hints (e.g. agent-mode confirmation buttons). Persisted
+    # with the event via model_dump(); optional so history stays compatible.
+    metadata: Optional[dict] = None
 
 class DoneEvent(BaseEvent):
     """Done event"""

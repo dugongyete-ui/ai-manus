@@ -276,6 +276,16 @@ const plainTextToDoc = (text: string) => ({
   })),
 })
 
+/**
+ * Touch devices (phones/tablets) have no Shift key — Enter must insert a
+ * newline there (WhatsApp/ChatGPT mobile behaviour); sending happens via the
+ * send button. Desktop keeps the standard Enter=send, Shift+Enter=newline.
+ */
+const isTouchDevice = (): boolean => {
+  if (typeof window === 'undefined' || !window.matchMedia) return false
+  return window.matchMedia('(pointer: coarse)').matches
+}
+
 const editor = useEditor({
   extensions: [
     StarterKit.configure({
@@ -353,8 +363,12 @@ const editor = useEditor({
   editorProps: {
     attributes: { class: 'tiptap ProseMirror focus:outline-none' },
     handleKeyDown: (_view, event) => {
-      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      if (event.key === 'Enter' && !event.isComposing) {
         if (slashMenuOpen.value) return false
+        // Shift+Enter always falls through to the default hard-break newline.
+        if (event.shiftKey) return false
+        // Touch keyboards: Enter = newline, send via the button.
+        if (isTouchDevice()) return false
         if (sendEnabled.value) {
           event.preventDefault()
           handleSubmit()

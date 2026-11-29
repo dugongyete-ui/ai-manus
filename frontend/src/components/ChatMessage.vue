@@ -55,6 +55,22 @@
     <div
       class="limited-markdown-content w-full text-[var(--text-primary)] u-break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 prose prose-sm sm:prose-base dark:prose-invert max-w-none p-0 m-0 [&_pre:not(.shiki)]:!bg-[var(--fill-tsp-white-light)] [&_pre:not(.shiki)]:text-[var(--text-primary)]"
       v-html="renderMarkdown(messageContent.content)"></div>
+    <!-- Chat→Agent mode confirmation buttons -->
+    <div v-if="agentModeRequest" class="flex flex-wrap items-center gap-2 pt-1">
+      <button
+        type="button"
+        class="inline-flex items-center gap-[6px] rounded-[10px] px-[14px] h-[34px] text-[13px] font-medium clickable cursor-pointer bg-[var(--Button-primary-black)] text-[var(--text-onblack)] hover:opacity-90 transition-opacity"
+        @click="handleAgentAccept">
+        <ArrowRight :size="15" />
+        {{ agentModeRequest.confirmLabel || t('Continue in Agent mode') }}
+      </button>
+      <button
+        type="button"
+        class="inline-flex items-center rounded-[10px] px-[14px] h-[34px] text-[13px] font-medium clickable cursor-pointer border border-[var(--border-btn-main)] text-[var(--text-secondary)] hover:bg-[var(--fill-tsp-white-light)] transition-colors"
+        @click="handleAgentCancel">
+        {{ agentModeRequest.cancelLabel || t('Cancel') }}
+      </button>
+    </div>
     <!-- Official ChatReplyActions: Copy (Fork skipped). Hide on last live reply when TaskCompleted footer shows. -->
     <div
       v-if="showCopyActions"
@@ -211,7 +227,8 @@ import DOMPurify from 'dompurify';
 import { computed, ref, watch, nextTick, onBeforeUnmount, type Component } from 'vue';
 import { ToolContent, StepContent } from '../types/message';
 import { useRelativeTime } from '../composables/useTime';
-import { Bot, ChevronDown, ChevronRight } from 'lucide-vue-next';
+import { Bot, ChevronDown, ChevronRight, ArrowRight } from 'lucide-vue-next';
+import { useI18n } from 'vue-i18n';
 import AttachmentsMessage from './AttachmentsMessage.vue';
 import ChatMessageCopyButton from './ChatMessageCopyButton.vue';
 import ChatAttachmentList from './ChatAttachmentList.vue';
@@ -220,6 +237,8 @@ import StepCheckIcon from './icons/StepCheckIcon.vue';
 import { formatUserMessageWithSkillChips, type SkillChipRef } from './chatbox/skillChipHtml';
 import { bindSkillChipsInRoot } from './chatbox/skillChipHover';
 import { getSkillById } from '../composables/skillsStore';
+
+const { t } = useI18n();
 
 const props = defineProps<{
   message: Message;
@@ -236,6 +255,12 @@ const props = defineProps<{
   isLastBeforeUser?: boolean;
   /** Official StepGroup: pb-0 when the next list item is also a step */
   stepConnectsToNext?: boolean;
+  /** Chat→Agent mode confirmation attached to this assistant message. */
+  agentModeRequest?: {
+    task: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+  } | null;
 }>();
 
 const hideAssistantHeader = computed(() => props.hideHeader ?? false);
@@ -246,7 +271,19 @@ const stepConnectsToNext = computed(() => props.stepConnectsToNext ?? false);
 
 const emit = defineEmits<{
   (e: 'toolClick', tool: ToolContent): void;
+  (e: 'agentAccept', task: string): void;
+  (e: 'agentCancel', task: string): void;
 }>();
+
+const handleAgentAccept = () => {
+  const task = props.agentModeRequest?.task || '';
+  emit('agentAccept', task);
+};
+
+const handleAgentCancel = () => {
+  const task = props.agentModeRequest?.task || '';
+  emit('agentCancel', task);
+};
 
 const handleToolClick = (tool: ToolContent) => {
   emit('toolClick', tool);

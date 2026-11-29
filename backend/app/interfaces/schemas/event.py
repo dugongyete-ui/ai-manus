@@ -62,6 +62,8 @@ class MessageEventData(BaseEventData):
     content: str
     attachments: Optional[List[FileInfoResponse]] = None
     required_skills: Optional[List[dict]] = None
+    # Structured UI hints (e.g. agent-mode confirmation buttons).
+    metadata: Optional[Dict[str, Any]] = None
 
 class MessageStreamEvent(BaseStreamEvent):
     event: Literal["message"] = "message"
@@ -76,6 +78,7 @@ class MessageStreamEvent(BaseStreamEvent):
                 content=event.message,
                 attachments=[await FileInfoResponse.from_domain(attachment) for attachment in event.attachments] if event.attachments else None,
                 required_skills=event.required_skills or None,
+                metadata=event.metadata or None,
             )
         )
 

@@ -17,6 +17,13 @@ export interface MessageContent extends BaseContent {
   attachments?: FileInfo[];
   /** Skill chips for this user turn (chat-detail icon card). */
   required_skills?: { id: string; name: string }[];
+  /** Structured UI hints (e.g. chat→agent mode confirmation buttons). */
+  metadata?: {
+    agent_mode_request?: boolean;
+    task?: string;
+    confirm_label?: string;
+    cancel_label?: string;
+  } | null;
 }
 
 export interface ToolContent extends BaseContent {

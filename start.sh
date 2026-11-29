@@ -35,6 +35,19 @@ echo "==> [1/5] Stopping stale processes"
 pkill -f "uvicorn app.main:app" 2>/dev/null
 pkill -f "cdp-proxy/index.ts" 2>/dev/null
 pkill -f "vite" 2>/dev/null
+# The z.ai platform AUTO-STARTS its own Next.js demo project on :3000
+# (`bun run dev` -> `next dev -p 3000` in /home/z/my-project). If it holds
+# :3000, `vite preview --strictPort` dies with "Port 3000 is already in use"
+# and the public URL silently serves the WRONG app (Next.js HTML). Free the
+# port by killing that dev server before starting ours.
+if command -v fuser >/dev/null 2>&1; then
+  fuser -k 3000/tcp 2>/dev/null || true
+else
+  for pid in $(ss -tlnp 2>/dev/null | grep ':3000 ' | grep -oP 'pid=\K[0-9]+' | sort -u); do
+    kill "$pid" 2>/dev/null || true
+  done
+fi
+pkill -f "next dev" 2>/dev/null
 sleep 1
 
 if [ "$START_LOCAL" = "1" ]; then
@@ -86,6 +99,15 @@ for i in $(seq 1 45); do
   fi
   sleep 1
 done
+# Guard against the wrong app on :3000 (platform Next.js demo) — if the
+# response is Next.js HTML instead of our Vue index.html, start preview again.
+if ! curl -sf http://localhost:3000/ 2>/dev/null | grep -q 'id="app"'; then
+  echo "   WARNING: :3000 is not serving our app — retrying vite preview"
+  ( cd "$ROOT/frontend" \
+    && BACKEND_URL="$BACKEND_TARGET" setsid nohup bun run preview \
+         --host 0.0.0.0 --port 3000 --strictPort > "$LOGDIR/frontend.log" 2>&1 & )
+  sleep 3
+fi
 
 echo "-- Done. Logs in $LOGDIR/"
 if [ "$START_LOCAL" = "1" ]; then
