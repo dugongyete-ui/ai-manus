@@ -355,13 +355,21 @@ cd /tmp/ai-manus-deploy && git add .env && git commit -m "sync env" && git push
 
 ---
 
-## 7. OPTIONAL: FRONTEND ON VERCEL (backend stays on InstaBox)
+## 7. PRODUCTION FRONTEND ON VERCEL (backend stays on InstaBox)
+- Live URL: **https://dzeck-ai.vercel.app** (project `dzeck-ai`, account `dzakiart19`,
+  project id `prj_GNTxqpEUyXsrWZibtQuAdwnJQs24`, linked in `frontend/.vercel/project.json`).
+- VERCEL_TOKEN: stored server-side at `/home/sync/vercel.token` (GitHub Push Protection
+  blocks raw tokens in the repo — never commit it)
+- Env var already set on the project (all targets): `VITE_API_URL=https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech`
+  → SPA calls the backend cross-origin (CORS `allow_origin_regex=".*"` + credentials in
+  `backend/app/main.py`; WS auth via `?token=` in `buildWsUrl`, `src/api/client.ts`).
+- SPA fallback via `frontend/vercel.json` rewrite; `frontend/.vercelignore` excludes
+  node_modules/dist. Verified working: login, session list, chat history, live WS chat.
+- Redeploy after frontend changes:
 ```bash
-bash /home/z/ai-manus/scripts/deploy-vercel.sh --prod    # needs VERCEL_TOKEN or prior `vercel login`
+cd /home/z/ai-manus/frontend && VERCEL_TOKEN=vcp_... bunx vercel --prod --token "$VERCEL_TOKEN"
+# or: bash scripts/deploy-vercel.sh --prod   (builds locally with VITE_API_URL first)
 ```
-Builds with `VITE_API_URL=https://9222-....instabox.tech` so the SPA calls the
-backend directly (CORS already enabled, WS auth via `?token=`). After this,
-the z.ai preview only hosts the dev frontend; Vercel URL is the prod one.
 
 ---
 
