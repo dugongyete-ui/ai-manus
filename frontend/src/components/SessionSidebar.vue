@@ -497,11 +497,22 @@ const fetchSessions = async () => {
       cancelSessionsListWS.value()
       cancelSessionsListWS.value = null
     }
+    // WS list is primary; if no snapshot arrives quickly (flaky gateway/proxy
+    // upgrade, stalled upgrade handshake), fall back to the REST list so the
+    // history is never stuck empty.
+    let snapshotArrived = false
+    const restFallbackTimer = window.setTimeout(() => {
+      if (!snapshotArrived && sessions.value.length === 0) void updateSessions()
+    }, 5000)
     cancelSessionsListWS.value = connectSessionsListWS({
       onMessage: (msg) => {
         if (msg.op === 'snapshot') {
+          snapshotArrived = true
+          window.clearTimeout(restFallbackTimer)
           sessions.value = msg.sessions
         } else if (msg.op === 'upsert') {
+          snapshotArrived = true
+          window.clearTimeout(restFallbackTimer)
           upsertSessionItem(msg.session)
         } else if (msg.op === 'remove') {
           sessions.value = sessions.value.filter(s => s.session_id !== msg.session_id)
@@ -509,10 +520,13 @@ const fetchSessions = async () => {
       },
       onError: () => {
         console.error('Sessions list WS error')
+        window.clearTimeout(restFallbackTimer)
+        void updateSessions()
       },
     })
   } catch (error) {
     console.error('Failed to connect sessions list WS:', error)
+    void updateSessions()
   }
 }
 const isListScrolled = ref(false)

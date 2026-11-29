@@ -22,6 +22,11 @@ export default defineConfig({
     port: 3000,
     strictPort: true,
     allowedHosts: true,
+    watch: {
+      // Ignore build output so `vite build` runs don't trigger dev-server
+      // reload storms (breaks ES module fetches behind the preview proxy).
+      ignored: ['**/dist/**', '**/node_modules/**'],
+    },
     ...(process.env.BACKEND_URL && {
       proxy: {
         '/api': {
