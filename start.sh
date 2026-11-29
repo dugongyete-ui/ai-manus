@@ -8,6 +8,12 @@
 #                       VNC via 6901, local Redis on 127.0.0.1:6379 for sessions)
 #   Frontend (Vite)  : z.ai :3000, proxies /api (incl. WS) -> InstaBox backend
 #
+#   DEFAULT frontend mode is PRODUCTION PREVIEW (`vite preview` serving dist/).
+#   The public preview URL sits behind an Aliyun WAF that 403s the burst of
+#   unbundled module requests Vite dev mode produces -> blank white page.
+#   Production bundles load in a handful of requests and never trip the WAF.
+#   Use DEV=1 ./start.sh only for temporary debugging, never for the public URL.
+#
 # Optional fallback: START_LOCAL_BACKEND=1 bash start.sh
 #   runs a local uvicorn on :8000 (with cdp-proxy :3010) and proxies to it.
 set -u
@@ -18,41 +24,50 @@ LOGDIR="$ROOT/logs"
 mkdir -p "$LOGDIR"
 
 export PYTHONPATH="$ROOT/backend"
-export PATH="/home/z/.bun/bin:/usr/local/bin:$PATH"
 
 MACHINE="agrce4iuwsiqzatqqkfnsz7era"
 BACKEND_PUBLIC="https://9222-${MACHINE}.instabox.tech"
 
 START_LOCAL="${START_LOCAL_BACKEND:-0}"
+DEV_FRONTEND="${DEV:-0}"
 
-echo "==> [1/4] Stopping stale processes"
+echo "==> [1/5] Stopping stale processes"
 pkill -f "uvicorn app.main:app" 2>/dev/null
 pkill -f "cdp-proxy/index.ts" 2>/dev/null
 pkill -f "vite" 2>/dev/null
 sleep 1
 
 if [ "$START_LOCAL" = "1" ]; then
-  echo "==> [2/4] cdp-proxy :3010 (upstream CDP in InstaBox)"
+  echo "==> [2/5] cdp-proxy :3010 (upstream CDP in InstaBox)"
   ( cd "$ROOT/mini-services/cdp-proxy" \
     && CDP_UPSTREAM="https://9222-${MACHINE}.instabox.tech" PORT=3010 \
        setsid nohup bun --hot index.ts > "$LOGDIR/cdp-proxy.log" 2>&1 & )
 
-  echo "==> [3/4] LOCAL backend FastAPI :8000 (fallback mode)"
+  echo "==> [3/5] LOCAL backend FastAPI :8000 (fallback mode)"
   ( cd "$ROOT/backend" \
     && PYTHONPATH="$ROOT/backend" setsid nohup .venv/bin/python -m uvicorn app.main:app \
          --host 0.0.0.0 --port 8000 > "$LOGDIR/backend.log" 2>&1 & )
   BACKEND_TARGET="http://localhost:8000"
 else
-  echo "==> [2-3/4] Backend = InstaBox (supervisor-managed) - $BACKEND_PUBLIC"
+  echo "==> [2-3/5] Backend = InstaBox (supervisor-managed) - $BACKEND_PUBLIC"
   curl -s -o /dev/null -m 10 "$BACKEND_PUBLIC/docs" \
     && echo "    instabox backend reachable" \
     || echo "    WARNING: instabox backend not reachable yet"
   BACKEND_TARGET="$BACKEND_PUBLIC"
 fi
 
-echo "==> [4/4] Frontend Vite :3000 (proxies /api -> $BACKEND_TARGET)"
-( cd "$ROOT/frontend" \
-  && BACKEND_URL="$BACKEND_TARGET" setsid nohup bun run dev > "$LOGDIR/frontend.log" 2>&1 & )
+if [ "$DEV_FRONTEND" = "1" ]; then
+  echo "==> [4/5] Frontend Vite DEV :3000 (debug only — WAF may 403 module bursts)"
+  ( cd "$ROOT/frontend" \
+    && BACKEND_URL="$BACKEND_TARGET" setsid nohup bun run dev > "$LOGDIR/frontend.log" 2>&1 & )
+else
+  echo "==> [4/5] Building frontend (production) & serving via vite preview :3000"
+  ( cd "$ROOT/frontend" && bun run build > "$LOGDIR/build.log" 2>&1 ) \
+    || echo "    WARNING: build failed — check logs/build.log"
+  ( cd "$ROOT/frontend" \
+    && BACKEND_URL="$BACKEND_TARGET" setsid nohup bun run preview \
+         --host 0.0.0.0 --port 3000 --strictPort > "$LOGDIR/frontend.log" 2>&1 & )
+fi
 
 echo "-- Waiting for health..."
 if [ "$START_LOCAL" = "1" ]; then
@@ -78,3 +93,4 @@ if [ "$START_LOCAL" = "1" ]; then
   echo "   cdp-proxy:3010 -> $LOGDIR/cdp-proxy.log"
 fi
 echo "   frontend:3000 -> $LOGDIR/frontend.log"
+echo "   build         -> $LOGDIR/build.log"

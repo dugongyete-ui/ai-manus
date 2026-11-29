@@ -37,4 +37,23 @@ export default defineConfig({
       },
     }),
   },
+  // Production preview (`vite preview`): serve the built SPA on the same port
+  // with the same proxy rules. The z.ai preview domain sits behind a WAF that
+  // 403s the burst of unbundled module requests dev mode produces (blank page),
+  // so the public URL must be served from the prebuilt dist.
+  preview: {
+    host: true,
+    port: 3000,
+    strictPort: true,
+    allowedHosts: true,
+    ...(process.env.BACKEND_URL && {
+      proxy: {
+        '/api': {
+          target: process.env.BACKEND_URL,
+          changeOrigin: true,
+          ws: true,
+        },
+      },
+    }),
+  },
 }); 

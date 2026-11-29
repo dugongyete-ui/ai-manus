@@ -28,13 +28,14 @@ with a real browser (agent-browser), not curl alone.
 User browser
    │
    ▼
-PUBLIC PREVIEW URL (z.ai gateway)
+PUBLIC PREVIEW URL (z.ai gateway + Aliyun WAF in front)
 https://preview-chat-c559b539-ae79-463b-9f2e-1960f25a4b38.space-z.ai
    │
    ▼ (gateway forwards to z.ai port 3000)
-FRONTEND: Vue 3 + Vite dev server  @ z.ai :3000
+FRONTEND: Vue 3 SPA (PRODUCTION BUILD served by `vite preview`)  @ z.ai :3000
    │        proxies /api/* and /ws/* to BACKEND_URL (env var at startup)
-   │        (vite.config.ts reads process.env.BACKEND_URL)
+   │        (vite.config.ts reads process.env.BACKEND_URL for server.proxy AND preview.proxy)
+   │        ⚠️ NEVER serve the public URL from `vite dev` — see pitfall §4.10
    ▼
 BACKEND: FastAPI  @ InstaBox machine :9222  (NOT on z.ai!)
 https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech
@@ -116,9 +117,19 @@ If `/home/sync` itself is empty (worst case), rebuild it from §6 below.
 
 ### Step 2 — Start services
 ```bash
-bash /home/z/ai-manus/start.sh        # frontend :3000 proxying to InstaBox backend
+bash /home/z/ai-manus/start.sh        # builds frontend + `vite preview` :3000 -> InstaBox backend
+# debug only (temporary, never leave serving the public URL):
+DEV=1 bash /home/z/ai-manus/start.sh
 # fallback (only if InstaBox backend is dead and you need it NOW):
 START_LOCAL_BACKEND=1 bash /home/z/ai-manus/start.sh
+```
+start.sh rebuilds `dist/` every run (20s). If you only changed backend/instabox
+side and want to skip the rebuild, start the preview manually:
+```bash
+python3 scripts/daemon_start.py --name frontend --cmd /usr/local/bin/bun \
+  --cwd /home/z/ai-manus/frontend --log /home/z/ai-manus/logs/frontend.log \
+  --env BACKEND_URL=https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech \
+  -- run preview --host 0.0.0.0 --port 3000 --strictPort
 ```
 **CRITICAL — background process pitfall**: the interactive shell tool KILLS
 child processes spawned with plain `&` when the tool call ends. `setsid nohup ... &`
@@ -142,6 +153,8 @@ curl -s http://localhost:8000/openapi.json | head -c 200                        
 Logs live in `/home/z/ai-manus/logs/` (`backend.log`, `frontend.log`, `cdp-proxy.log`).
 
 ### Step 4 — Verify via PUBLIC URL with a real browser (MANDATORY, this is "done")
+CRITICAL: also test **reload 3x** at the deep-link `/chat/<session_id>` — that is
+the exact scenario that produced the historical blank pages (§4.10).
 ```bash
 agent-browser open "https://preview-chat-c559b539-ae79-463b-9f2e-1960f25a4b38.space-z.ai/login"
 agent-browser wait --load networkidle --timeout 20000
@@ -155,6 +168,7 @@ Definition of done (ALL must hold):
 - [ ] Login page renders (screenshot shows form, not white)
 - [ ] After login: toast "Login successful", sidebar with task history loads (MongoDB OK)
 - [ ] Opening an existing chat shows messages
+- [ ] **Reload `/chat/<session_id>` 3x in a row → DOM >100KB each time, zero errors**
 - [ ] `agent-browser errors` shows no page errors (vite HMR websocket warning = IGNORE, cosmetic §4.3)
 - [ ] Public URL works, user confirmed
 
@@ -221,6 +235,36 @@ Server-side `strip_reasoning()` in
 ### 4.9 Mobile sidebar line artifact
 `SessionSidebar.vue` switches to overlay drawer under 768px (`isMobileViewport`).
 Desktop keeps 52px rail. Don't "simplify" this back.
+
+### 4.10 THE blank-white-page root cause: Aliyun WAF vs Vite dev mode  ⚠️ READ THIS FIRST
+The public preview domain is fronted by an **Aliyun WAF** (see `acw_tc` set-cookie
+on responses). Vite DEV mode serves hundreds of unbundled module requests per
+page load (`/src/**/*.vue`, deps, ...). The WAF flags that burst and starts
+returning **HTTP 403 (application/json)** for module URLs. Chrome then throws
+`TypeError: Failed to fetch dynamically imported module .../src/pages/ChatPage.vue`,
+Vue Router dies during navigation, and the user sees a **blank white page**.
+
+Why it's confusing: curl of the same module URL often returns 200 (WAF is
+request-pattern based, not per-URL), the login page (few modules) usually works,
+and retries sometimes succeed (cooldown) — intermittent, exactly like a "flaky"
+app. The broken HMR websocket (§4.3) makes it worse: Vite cannot ask the browser
+to reload after re-optimizing deps, so the page stays dead.
+
+**Fix (already implemented — do not regress)**:
+- Serve the public URL from the **production build** (`bun run build` → `dist/`)
+  via `vite preview` — a bundle is a handful of hashed files, WAF never trips.
+- `vite.config.ts` has a `preview` block (host/port/allowedHosts/proxy) mirroring
+  `server` — keep it in sync with the `server` block when editing.
+- `start.sh` defaults to build+preview; `DEV=1` opt-in for dev mode is debug-only.
+
+Diagnostic signature (how to recognize it in 10 seconds):
+```
+agent-browser errors
+  → TypeError: Failed to fetch dynamically imported module: .../src/pages/ChatPage.vue
+curl -sI https://<preview>/src/pages/ChatPage.vue
+  → HTTP/2 403, content-type: application/json, set-cookie: acw_tc=...
+```
+If you ever see this again: you are (back) on dev mode. Switch to preview.
 
 ---
 
