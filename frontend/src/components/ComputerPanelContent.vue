@@ -8,12 +8,12 @@
     <div class="flex h-[56px] items-center gap-[8px] border-b border-[var(--border-main)] px-[16px] py-[12px]">
       <div class="flex min-w-0 flex-1 flex-col justify-center">
         <h2 class="truncate text-[14px] font-[500] text-[var(--text-primary)]">
-          {{ $t("{name}'s computer", { name: 'Manus' }) }}
+          {{ $t("{name}'s computer", { name: 'Dzeck' }) }}
         </h2>
         <div class="flex min-w-0 items-center gap-[8px] text-[var(--text-tertiary)] text-xs">
           <div class="" :title="usingLabel">
             <template v-if="toolInfo">
-              {{ $t('Manus is using') }} <span>{{ toolInfo.name }}</span>
+              {{ $t('Dzeck is using') }} <span>{{ toolInfo.name }}</span>
             </template>
             <template v-else>
               {{ $t('Waiting for instructions') }}
@@ -56,7 +56,7 @@
               <div class="flex items-center gap-1.5 min-w-0">
                 <UseComputerIcon :size="20" color="var(--icon-primary)" class="shrink-0" />
                 <h2 class="text-lg text-[var(--text-primary)] font-serif font-semibold truncate">
-                  {{ t("Use application on {product}'s computer", { product: 'Manus' }) }}
+                  {{ t("Use application on {product}'s computer", { product: 'Dzeck' }) }}
                 </h2>
               </div>
               <button
@@ -68,8 +68,8 @@
               </button>
             </div>
             <div class="text-[var(--text-secondary)] text-[13px] leading-[18px]">
-              <span>{{ t("You're about to use {product}'s computer. ", { product: 'Manus' }) }}</span>
-              <span class="text-[var(--text-primary)]">{{ t('When finished, please inform {product} of your changes to help it work effectively.', { product: 'Manus' }) }}</span>
+              <span>{{ t("You're about to use {product}'s computer. ", { product: 'Dzeck' }) }}</span>
+              <span class="text-[var(--text-primary)]">{{ t('When finished, please inform {product} of your changes to help it work effectively.', { product: 'Dzeck' }) }}</span>
             </div>
             <div class="flex justify-end gap-2 mt-[4px]">
               <button
@@ -274,7 +274,7 @@ const isStreamingAction = computed(() => props.toolContent?.status === 'calling'
 
 const usingLabel = computed(() => {
   if (!toolInfo.value) return t('Waiting for instructions');
-  return `${t('Manus is using')} ${toolInfo.value.name}`;
+  return `${t('Dzeck is using')} ${toolInfo.value.name}`;
 });
 
 const actionLabel = computed(() => {
@@ -283,7 +283,7 @@ const actionLabel = computed(() => {
   return arg ? `${toolInfo.value.function} ${arg}` : toolInfo.value.function;
 });
 
-const useComputerTitle = computed(() => t("Use {product}'s computer", { product: 'Manus' }));
+const useComputerTitle = computed(() => t("Use {product}'s computer", { product: 'Dzeck' }));
 
 const hoverTimeLabel = computed(() => {
   const d = new Date(hoverTs.value * 1000);

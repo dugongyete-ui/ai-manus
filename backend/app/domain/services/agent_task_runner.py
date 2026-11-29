@@ -375,7 +375,7 @@ class AgentTaskRunner(TaskRunner):
 
         session = await self._session_repository.find_by_id(self._session_id)
         system_content = (
-            "You are Manus, a helpful, knowledgeable AI assistant (Chat mode). "
+            "You are Dzeck, a helpful, knowledgeable AI assistant (Chat mode). "
             "You talk directly with the user in a normal conversation — no tools, "
             "no computer, no live internet.\n"
             "\n"

@@ -93,7 +93,7 @@ const handleSubmit = async () => {
       password: formData.value.password
     })
 
-    showSuccessToast(t('Registration successful! Welcome to Manus'))
+    showSuccessToast(t('Registration successful! Welcome to Dzeck'))
     emits('success')
   } catch (error) {
     console.error('Registration failed:', error)

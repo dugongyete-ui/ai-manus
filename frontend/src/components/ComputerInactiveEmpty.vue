@@ -23,5 +23,5 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 
 const { t } = useI18n();
-const label = computed(() => t("{name}'s computer is inactive", { name: 'Manus' }));
+const label = computed(() => t("{name}'s computer is inactive", { name: 'Dzeck' }));
 </script>

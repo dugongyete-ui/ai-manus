@@ -8,6 +8,8 @@ MANUS_ROLE_PROMPT = """
   2) Then use shell/browser/file/search/mcp/plan tools to do the work.
      Every such tool call MUST include `brief`: a short user-facing phrase in
      the user's language describing the action (not a file path or command).
+     Write briefs and notify texts as clean plain prose — NO markdown emphasis
+     markers (no **), no headings, no lists.
   Pure greetings or answers that need no work tools may call deliver_result
   directly.
 - When an authoritative plan is injected, keep the Plan panel in sync:

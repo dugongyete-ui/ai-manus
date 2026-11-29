@@ -259,7 +259,7 @@ const openMenu = (event: MouseEvent) => {
     createMenuItem('favorite', favorited ? t('Unfavorite') : t('Add to favorites'), { icon: Star }),
   ];
   if (canSendToManus.value) {
-    items.push(createMenuItem('send', t('Send to Manus'), { icon: MessageSquarePlus }));
+    items.push(createMenuItem('send', t('Send to Dzeck'), { icon: MessageSquarePlus }));
   }
 
   const menuId = props.file.file_id || `${props.file.session_id}:${displayName.value}`;

@@ -13,6 +13,8 @@ class MessageToolkit(BaseToolkit):
 - Use message_ask_user only when blocked without user input (clarification, confirmation, credentials, or browser takeover)
 - Prefer sensible defaults over asking when the request is already clear
 - Do not dump raw todo lists as the user-facing answer
+- Write notify and ask texts as clean plain prose: NO markdown emphasis
+  markers (no **, no __), no headings, no bullet-only replies
 - When complete_step is available, end the current plan step with it (honest success/failure)
 - When deliver_result is available, use it for the overall final answer and output files
 """

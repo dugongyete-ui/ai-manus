@@ -4,7 +4,7 @@
     v-if="tool.name === 'message' && tool.args?.text"
     class="flex flex-col gap-2 w-full">
     <p class="text-[var(--text-secondary)] text-[14px] m-0 u-break-words whitespace-pre-wrap">
-      {{ tool.args.text }}
+      {{ stripEmphasis(tool.args.text) }}
     </p>
   </div>
   <!--
@@ -55,6 +55,7 @@ import { ToolContent } from "../types/message";
 import { useToolInfo } from "../composables/useTool";
 import { useToolShimmer } from "../composables/useToolShimmer";
 import { useRelativeTime } from "../composables/useTime";
+import { stripEmphasis } from "../utils/textClean";
 
 const props = defineProps<{
   tool: ToolContent;

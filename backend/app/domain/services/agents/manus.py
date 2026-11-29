@@ -1,5 +1,6 @@
 from typing import AsyncGenerator, AsyncIterable, List
 
+from app.core.text_clean import clean_ai_text
 from app.domain.external.llm import LLM
 from app.domain.models.agent_output import FinalResult
 from app.domain.models.event import (
@@ -167,13 +168,13 @@ class ManusAgent(BaseAgent):
                         text = (event.function_args or {}).get("text", "")
                         if isinstance(text, str) and text.strip():
                             self._user_notified = True
-                            yield MessageEvent(message=text.strip())
+                            yield MessageEvent(message=clean_ai_text(text.strip()))
                     continue
 
                 if event.function_name == "message_ask_user":
                     if event.status == ToolStatus.CALLING:
                         yield MessageEvent(
-                            message=event.function_args.get("text", "")
+                            message=clean_ai_text(event.function_args.get("text", ""))
                         )
                     elif event.status == ToolStatus.CALLED:
                         yield WaitEvent()
@@ -196,7 +197,7 @@ class ManusAgent(BaseAgent):
                     for file_path in result.attachments
                 ]
                 yield MessageEvent(
-                    message=result.message,
+                    message=clean_ai_text(result.message),
                     attachments=attachments,
                 )
                 return

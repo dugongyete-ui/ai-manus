@@ -4,7 +4,7 @@ OFFICIAL_SKILLS: list[Skill] = [
     Skill(
         id="skill_creator",
         name="skill-creator",
-        description="Build a reusable skill together with Manus",
+        description="Build a reusable skill together with Dzeck",
         owner_type=SkillOwnerType.OFFICIAL,
         source=SkillSource.CATALOG,
     ),

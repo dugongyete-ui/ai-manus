@@ -79,7 +79,7 @@ const menuItems = [
   {
     id: 'build',
     variant: 'build' as const,
-    labelKey: 'Create Skill with Manus',
+    labelKey: 'Create Skill with Dzeck',
     testId: 'skills-create-build',
     icon: MessageCircleMore,
   },

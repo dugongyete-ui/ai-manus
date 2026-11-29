@@ -7,10 +7,8 @@ import {
   Keyboard,
   LayoutGrid,
   Puzzle,
-  CircleHelp,
   Search,
   ChevronsUpDown,
-  ArrowUpRight,
 } from 'lucide-vue-next'
 import { useAuth } from '@/composables/useAuth'
 import { useSettingsDialog } from '@/composables/useSettingsDialog'
@@ -21,7 +19,6 @@ export type SettingsTabId =
   | 'shortcuts'
   | 'personalization'
   | 'skills'
-  | 'help'
 
 export interface SettingsNavItem {
   id: SettingsTabId
@@ -72,13 +69,6 @@ const navGroups: SettingsNavGroup[] = [
   },
 ]
 
-const helpItem: SettingsNavItem = {
-  id: 'help',
-  label: 'Get help',
-  icon: CircleHelp,
-  external: true,
-}
-
 const activeTab = ref<SettingsTabId>(
   (props.defaultTab as SettingsTabId) || 'general',
 )
@@ -117,16 +107,9 @@ const filteredGroups = computed(() => {
     .filter((group) => group.items.length > 0)
 })
 
-const showHelp = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return true
-  return t(helpItem.label).toLowerCase().includes(q)
-    || helpItem.label.toLowerCase().includes(q)
-})
-
 const activeTitle = computed(() => {
   if (activeTab.value === 'skills') return t('Added skills')
-  const all = [...navGroups.flatMap((g) => g.items), helpItem]
+  const all = [...navGroups.flatMap((g) => g.items)]
   const current = all.find((item) => item.id === activeTab.value)
   return current ? t(current.label) : ''
 })
@@ -231,37 +214,6 @@ defineExpose({ activeTab })
                     <component :is="item.icon" class="w-4 h-4" />
                   </span>
                   <span class="truncate">{{ t(item.label) }}</span>
-                </button>
-              </div>
-            </template>
-
-            <template v-if="showHelp">
-              <div class="hidden md:block self-stretch px-2.5 my-2">
-                <div class="h-[1px] bg-[var(--border-primary)]" />
-              </div>
-              <div class="flex md:flex-col items-start self-stretch w-full">
-                <button
-                  type="button"
-                  :class="[
-                    'flex max-md:px-1 py-2 items-center text-[14px] leading-5 text-[var(--text-primary)] max-md:whitespace-nowrap md:h-8 md:gap-2 md:self-stretch md:ps-3.5 md:pe-4 md:rounded-lg w-full',
-                    activeTab === 'help'
-                      ? 'md:bg-[var(--fill-tsp-white-main)] font-medium'
-                      : 'hover:bg-[var(--fill-tsp-white-light)]',
-                  ]"
-                  @click="setActiveTab('help')"
-                >
-                  <span
-                    class="hidden md:block"
-                    :class="activeTab === 'help' ? 'text-[var(--icon-primary)]' : 'text-[var(--icon-secondary)]'"
-                  >
-                    <CircleHelp class="w-4 h-4" />
-                  </span>
-                  <span class="truncate flex-1 text-start">{{ t(helpItem.label) }}</span>
-                  <ArrowUpRight
-                    class="hidden md:block shrink-0"
-                    :size="16"
-                    color="var(--icon-tertiary)"
-                  />
                 </button>
               </div>
             </template>

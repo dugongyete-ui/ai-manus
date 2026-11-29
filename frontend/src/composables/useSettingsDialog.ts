@@ -6,7 +6,6 @@ export type SettingsTabId =
   | 'shortcuts'
   | 'personalization'
   | 'skills'
-  | 'help'
 
 const isSettingsDialogOpen = ref(false)
 const defaultTab = ref<SettingsTabId>('general')
@@ -21,7 +20,6 @@ export function useSettingsDialog() {
       || tabId === 'shortcuts'
       || tabId === 'personalization'
       || tabId === 'skills'
-      || tabId === 'help'
     ) {
       defaultTab.value = tabId
     }

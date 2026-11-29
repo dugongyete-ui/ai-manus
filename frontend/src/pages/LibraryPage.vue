@@ -433,7 +433,7 @@ const sendToManus = async (file: LibraryFileItem) => {
     })
   } catch (e) {
     console.error(e)
-    showErrorToast(t('Failed to send file to Manus'))
+    showErrorToast(t('Failed to send file to Dzeck'))
   }
 }
 

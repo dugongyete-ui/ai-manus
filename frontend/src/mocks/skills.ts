@@ -4,7 +4,7 @@ import type { Skill } from '../types/skill'
 export const SKILL_CREATOR: Skill = {
   id: 'skill_creator',
   name: 'skill-creator',
-  description: 'Build a reusable skill together with Manus',
+  description: 'Build a reusable skill together with Dzeck',
   owner_type: 'official',
 }
 

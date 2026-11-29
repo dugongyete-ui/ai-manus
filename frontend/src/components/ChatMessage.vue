@@ -157,7 +157,7 @@
                       />
                       <div v-else class="flex flex-col gap-2 w-full">
                         <p class="text-[var(--text-secondary)] text-[14px] u-break-words whitespace-pre-wrap m-0">
-                          {{ item.text }}
+                          {{ stripEmphasis(item.text) }}
                         </p>
                       </div>
                     </div>
@@ -205,6 +205,7 @@ import {
   resolveStepTimelineVisibility,
 } from '../types/message';
 import ToolUse from './ToolUse.vue';
+import { stripEmphasis } from '../utils/textClean';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { computed, ref, watch, nextTick, onBeforeUnmount, type Component } from 'vue';

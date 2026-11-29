@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6 w-full">
     <p class="text-[13px] text-[var(--text-tertiary)] leading-[18px]">
-      {{ t('Manage your identity information for Manus.') }}
+      {{ t('Manage your identity information for Dzeck.') }}
     </p>
 
     <div class="space-y-2">
@@ -21,7 +21,7 @@
         >
       </div>
       <p class="text-[13px] text-[var(--text-tertiary)] leading-[18px]">
-        {{ t('Manus uses this information to personalize responses.') }}
+        {{ t('Dzeck uses this information to personalize responses.') }}
       </p>
     </div>
   </div>

@@ -48,7 +48,7 @@
             <div class="flex items-center gap-0.5 w-full sm:flex-1">
               <div class="w-6 h-6"><Bot :size="24" /></div>
               <div>
-                <p class="text-sm text-[var(--text-primary)]">{{ replayCompleted ? t('Manus task replay completed.') : t('Manus is replaying the task...') }}</p>
+                <p class="text-sm text-[var(--text-primary)]">{{ replayCompleted ? t('Dzeck task replay completed.') : t('Dzeck is replaying the task...') }}</p>
               </div>
             </div>
             <div class="flex items-center flex-row gap-[8px] max-sm:w-full">
@@ -80,7 +80,7 @@
           </svg>
         </button>
         <div class="text-center text-[var(--text-primary)] whitespace-pre-line"
-          v-html="$t('You are viewing a completed Manus task. Replay will start automatically in {countdown} seconds.', { countdown: `<strong>${countdown}</strong>` })">
+          v-html="$t('You are viewing a completed Dzeck task. Replay will start automatically in {countdown} seconds.', { countdown: `<strong>${countdown}</strong>` })">
         </div>
       </div>
     </div>

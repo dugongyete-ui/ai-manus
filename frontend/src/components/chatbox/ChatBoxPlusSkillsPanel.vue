@@ -143,7 +143,7 @@ const addMenuItems = [
   {
     id: 'build',
     variant: 'build' as const,
-    labelKey: 'Create Skill with Manus',
+    labelKey: 'Create Skill with Dzeck',
     testId: 'chatbox-plus-add-build',
     icon: MessageCircleMore,
   },

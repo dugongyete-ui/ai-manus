@@ -154,7 +154,7 @@
 
         <!-- Build — navigates to chat in official; shell shows info only -->
         <template v-else-if="variant === 'build'">
-          <DialogTitle class="sr-only">{{ t('Create Skill with Manus') }}</DialogTitle>
+          <DialogTitle class="sr-only">{{ t('Create Skill with Dzeck') }}</DialogTitle>
           <div class="flex min-w-0 flex-col items-center gap-6 px-6 pt-2">
             <div class="flex flex-col items-center gap-3 text-center">
               <div class="flex size-10 items-center justify-center rounded-lg border border-[var(--border-main)] bg-[var(--background-menu-white)] shadow-[0px_6.667px_26.667px_0px_var(--shadow-XS)]">
@@ -162,7 +162,7 @@
               </div>
               <div class="flex flex-col gap-1">
                 <h2 class="text-[20px] font-semibold text-[var(--text-primary)]">
-                  {{ t('Create Skill with Manus') }}
+                  {{ t('Create Skill with Dzeck') }}
                 </h2>
                 <p class="text-[14px] text-[var(--text-tertiary)]">
                   {{ t('Opens a new chat with the skill creator to build a reusable skill together.') }}
