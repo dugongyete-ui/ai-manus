@@ -1,6 +1,7 @@
 <template>
-  <!-- Official Dzeck brand mark (from logo.svg):
-       white rounded tile + black glyph, stays visible in dark mode. -->
+  <!-- Official Dzeck brand mark (from logo.svg), transparent background.
+       The glyph uses currentColor so it stays visible on light and dark
+       surfaces; color it via the `color` CSS property (e.g. text-* classes). -->
   <svg
     :width="size"
     :height="size"
@@ -8,11 +9,11 @@
     preserveAspectRatio="xMidYMid meet"
     xmlns="http://www.w3.org/2000/svg"
     aria-hidden="true"
+    class="dzeck-logo-mark shrink-0"
   >
-    <rect x="96" y="96" width="1728" height="1728" rx="384" fill="#ffffff" />
     <g
       transform="translate(0.000000,1920.000000) scale(0.100000,-0.100000)"
-      fill="#000000"
+      fill="currentColor"
       stroke="none"
     >
       <path

@@ -35,7 +35,7 @@
     <div v-if="!hideAssistantHeader" class="flex items-center justify-between h-[26px] group">
       <div class="flex items-center gap-[8px] -ms-[2px] max-w-full">
         <component v-if="assistantIcon" :is="assistantIcon" :size="24" class="w-6 h-6" />
-        <Bot v-else :size="24" class="w-6 h-6" />
+        <DzeckLogoMark v-else :size="24" class="w-6 h-6 text-[var(--icon-primary)]" />
         <span v-if="assistantName" class="text-base text-[var(--text-primary)] tracking-tight leading-none">{{ assistantName }}</span>
         <template v-else-if="!assistantIcon">
           <ManusTextIcon />
@@ -190,7 +190,7 @@
     <div v-if="!hideAssistantHeader" class="flex items-center justify-between h-[26px] group">
       <div class="flex items-center gap-[8px] -ms-[2px] max-w-full">
         <component v-if="assistantIcon" :is="assistantIcon" :size="24" class="w-6 h-6" />
-        <Bot v-else :size="24" class="w-6 h-6" />
+        <DzeckLogoMark v-else :size="24" class="w-6 h-6 text-[var(--icon-primary)]" />
         <span v-if="assistantName" class="text-base text-[var(--text-primary)] tracking-tight leading-none">{{ assistantName }}</span>
         <template v-else-if="!assistantIcon">
           <ManusTextIcon />
@@ -227,7 +227,8 @@ import DOMPurify from 'dompurify';
 import { computed, ref, watch, nextTick, onBeforeUnmount, type Component } from 'vue';
 import { ToolContent, StepContent } from '../types/message';
 import { useRelativeTime } from '../composables/useTime';
-import { Bot, ChevronDown, ChevronRight, ArrowRight } from 'lucide-vue-next';
+import { ChevronDown, ChevronRight, ArrowRight } from 'lucide-vue-next';
+import DzeckLogoMark from './icons/DzeckLogoMark.vue';
 import { useI18n } from 'vue-i18n';
 import AttachmentsMessage from './AttachmentsMessage.vue';
 import ChatMessageCopyButton from './ChatMessageCopyButton.vue';

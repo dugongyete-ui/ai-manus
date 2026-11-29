@@ -5,11 +5,16 @@
  width="1920" height="1920" viewBox="0 0 1920 1920"
  preserveAspectRatio="xMidYMid meet">
 <metadata>
-Dzeck symbol only: white rounded background for dark-mode tab visibility; wordmark removed.
+Dzeck symbol only: transparent background; glyph adapts to dark UIs.
 </metadata>
-<rect x="96" y="96" width="1728" height="1728" rx="384" fill="#ffffff"/>
+<style>
+  .glyph { fill: #000000; }
+  @media (prefers-color-scheme: dark) {
+    .glyph { fill: #ffffff; }
+  }
+</style>
 <g transform="translate(0.000000,1920.000000) scale(0.100000,-0.100000)"
-fill="#000000" stroke="none">
+stroke="none" class="glyph">
 <path d="M8655 17970 c-225 -40 -404 -202 -460 -416 -28 -107 -20 -191 70
 -740 46 -285 105 -649 130 -809 45 -284 47 -292 91 -384 98 -201 281 -321 493
 -321 287 0 513 211 552 517 10 81 8 103 -19 278 -79 497 -232 1425 -243 1470
