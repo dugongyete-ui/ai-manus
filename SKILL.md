@@ -291,9 +291,19 @@ Restart backend on InstaBox:
 supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-backend
 # or: kill the uvicorn :9222 process — supervisord auto-restarts it (autorestart=true)
 ```
-Sync code to InstaBox backend after code changes: push to GitHub fork, then on
-InstaBox `cd /data/manus-backend && git pull && supervisorctl restart` (or re-tar
-and upload — see repo docs / previous sessions).
+Sync code to InstaBox backend after code changes (backend there is NOT a git repo):
+```bash
+# 1. commit+push z.ai changes to the fork first, then on InstaBox (via exec API):
+curl -sfL -o /data/repo-zai.tar.gz https://github.com/dugongyete-ui/ai-manus/archive/refs/heads/zai-deploy.tar.gz
+rm -rf /data/_newapp && mkdir -p /data/_newapp
+tar xzf /data/repo-zai.tar.gz -C /data/_newapp --strip-components=1 ai-manus-zai-deploy/backend/app
+cd /data/manus-backend && mv app /tmp/app_backup_$(date +%s) && mv /data/_newapp/backend/app ./app
+find ./app -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null
+sudo -n supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-backend
+# 2. verify: https://9222-...instabox.tech/docs -> 200
+```
+Frontend changes never need InstaBox — just rebuild dist on z.ai and restart
+`vite preview` (or let start.sh do it).
 
 ---
 
