@@ -225,6 +225,18 @@ apiClient.interceptors.response.use(
 );
 
 /**
+ * Resolve a backend-relative path (e.g. signed file URL "/api/v1/files/x")
+ * against the configured API host. Same-origin deployments keep the relative
+ * path; absolute hosts (Vercel frontend -> InstaBox backend) get the prefix.
+ */
+export function resolveApiUrl(path: string | undefined | null): string {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path) || /^data:/i.test(path)) return path;
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return API_CONFIG.host ? `${API_CONFIG.host}${cleanPath}` : cleanPath;
+}
+
+/**
  * Build a WebSocket URL that authenticates in restricted environments.
  *
  * The browser WebSocket API cannot set Authorization headers, and when the

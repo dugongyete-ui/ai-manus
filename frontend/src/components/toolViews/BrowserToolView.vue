@@ -38,6 +38,7 @@ import { useI18n } from 'vue-i18n';
 import VNCViewer from '@/components/VNCViewer.vue';
 import TakeOverIcon from '@/components/icons/TakeOverIcon.vue';
 import { eventBus } from '@/utils/eventBus';
+import { resolveApiUrl } from '@/api/client';
 
 const props = defineProps<{
   sessionId: string;
@@ -53,7 +54,9 @@ watch(() => props.toolContent?.content?.screenshot, () => {
   if (!props.toolContent?.content?.screenshot) {
     return;
   }
-  imageUrl.value = props.toolContent?.content?.screenshot;
+  // Signed file URLs arrive backend-relative; prefix the API host so the
+  // image also loads on absolute-host deployments (Vercel -> InstaBox).
+  imageUrl.value = resolveApiUrl(props.toolContent?.content?.screenshot);
 }, { immediate: true });
 
 const takeOver = () => {
