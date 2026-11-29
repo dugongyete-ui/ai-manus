@@ -618,7 +618,7 @@ const handleListScroll = () => {
 
 const handleNewTaskClick = () => {
   showSearch.value = false
-  router.push('/')
+  router.push('/chat')
 }
 
 const handleSearchClick = () => {
@@ -722,7 +722,7 @@ const handleDeleteProject = (project: ProjectItem) => {
         eventBus.emit('sessions:changed')
         showSuccessToast(t('Project deleted'))
         if (route.path === `/project/${project.project_id}`) {
-          await router.push('/')
+          await router.push('/chat')
         }
       } catch {
         showErrorToast(t('Failed to update project'))

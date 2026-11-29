@@ -129,7 +129,7 @@ async function startCreateSkillWithManus() {
       after: t(' to create a skill. First ask me what the skill should do.'),
     })
     closeSettingsDialog()
-    await router.push('/')
+    await router.push('/chat')
   } catch {
     // keep settings open on failure
   }

@@ -371,7 +371,7 @@ const handleSessionMenuClick = (event: MouseEvent) => {
             showErrorToast(t('Failed to delete session'));
           });
           if (isCurrentSession.value) {
-            router.push('/');
+            router.push('/chat');
           }
         }
       });

@@ -416,7 +416,7 @@ const onBuildStart = async () => {
     })
     closeSettingsDialog()
     open.value = false
-    await router.push('/')
+    await router.push('/chat')
   } catch {
     // stay on dialog
   }

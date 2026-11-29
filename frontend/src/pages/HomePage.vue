@@ -206,17 +206,17 @@ const handleSuggestionClick = (suggestion: Suggestion) => {
 };
 
 const applyPendingHomeDraft = async () => {
+  // Landing-page fallback: prompt stashed in localStorage before auth
+  // (survives the login page-load), e.g. "dzeck_pending_prompt".
+  // Always clear the stored copy first so it never re-fills later sessions.
+  let storedPending = '';
+  try {
+    storedPending = (localStorage.getItem('dzeck_pending_prompt') || '').trim();
+    localStorage.removeItem('dzeck_pending_prompt');
+  } catch { /* ignore */ }
   let draft = consumePendingHomeDraft();
-  if (!draft) {
-    // Landing-page fallback: prompt stashed in localStorage before auth
-    // (survives the login page-load), e.g. "dzeck_pending_prompt".
-    try {
-      const pending = localStorage.getItem('dzeck_pending_prompt');
-      if (pending && pending.trim()) {
-        draft = { before: pending.trim(), skill: { skillId: '', name: '' }, after: '' };
-      }
-      localStorage.removeItem('dzeck_pending_prompt');
-    } catch { /* ignore */ }
+  if (!draft && storedPending) {
+    draft = { before: storedPending, skill: { skillId: '', name: '' }, after: '' };
   }
   if (!draft) return;
   await nextTick();
