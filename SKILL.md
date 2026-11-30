@@ -86,7 +86,9 @@ Key facts:
 | RedisLabs | `redis-14320.c334.asia-southeast2-1.gce.cloud.redislabs.com:14320` — **PAUSED, no free tier. fakeredis fallback is the accepted state.** |
 
 Env vars that matter (backend/.env): `SANDBOX_ADDRESS`, `SANDBOX_CDP_URL=ws://localhost:3010`,
-`SANDBOX_VNC_URL=wss://6901-....instabox.tech`, `MONGODB_URI`, `NVIDIA_*`, `TAVILY_API_KEY`.
+`SANDBOX_VNC_URL=wss://6901-....instabox.tech`, `MONGODB_URI`, `NVIDIA_*`, `TAVILY_API_KEY`,
+`LLM_DISABLE_THINKING=true` (nemotron thinking off — measured tool-call turn 1.58s → 0.66s;
+gated to nemotron models only, set on InstaBox backend .env too, 2026-11-30).
 
 ---
 
@@ -176,7 +178,10 @@ Definition of done (ALL must hold):
 ```bash
 cd /home/z/ai-manus
 bash backup.sh                                     # snapshot to /home/sync
-git add -A && git commit -m "..." && git push origin zai-deploy
+git add -A && git commit -m "..."
+# NOTE: `origin` points to a READ-ONLY backup bundle — pushing there fails.
+# The real remote is `github`:
+git push github zai-deploy
 # if backend/.env changed: also update secrets repo (§6.3)
 ```
 
