@@ -30,6 +30,15 @@ export interface ApiError {
   code: number;
   message: string;
   details?: unknown;
+  /** True when the request failed because the backend machine is
+   *  sleeping / waking (InstaBox gateway 409 machine_cooldown or 503 waking). */
+  serverWaking?: boolean;
+  /** Seconds the gateway told us to wait before the machine is wakeable. */
+  retryAfterSeconds?: number;
+  /** True when no response arrived at all (network-level failure or a
+   *  gateway response without CORS headers — typically the machine being
+   *  down rather than the user's own connection). */
+  serverUnreachable?: boolean;
 }
 
 // Create axios instance
@@ -200,29 +209,108 @@ apiClient.interceptors.response.use(
     if (error.response) {
       const status = error.response.status;
       apiError.code = status;
-      
+
       // Try to extract detailed error information from response content
       if (error.response.data && typeof error.response.data === 'object') {
         const data = error.response.data as any;
-        if (data.code && data.msg) {
+        // InstaBox gateway responses (machine asleep / waking) come as
+        // { error: { code: "machine_cooldown" | ..., retryAfterSeconds } }
+        const gwCode = data?.error?.code;
+        if (gwCode === 'machine_cooldown' || (status === 503 && data?.error)) {
+          apiError.serverWaking = true;
+          apiError.retryAfterSeconds =
+            typeof data?.error?.retryAfterSeconds === 'number'
+              ? data.error.retryAfterSeconds
+              : parseInt(error.response.headers?.['retry-after'] || '', 10) || undefined;
+          apiError.message =
+            gwCode === 'machine_cooldown'
+              ? 'Dzeck server is in a short maintenance sleep — it will be back in a few minutes'
+              : 'Dzeck server is waking up — this usually takes a few seconds';
+        } else if (data.code && data.msg) {
           apiError.code = data.code;
           apiError.message = data.msg;
         } else {
-          apiError.message = data.message || error.response.statusText || 'Request failed';
+          apiError.message = data.message || data?.error?.message || error.response.statusText || 'Request failed';
         }
         apiError.details = data;
       } else {
-        apiError.message = error.response.statusText || 'Request failed';
+        if (status === 503) {
+          apiError.serverWaking = true;
+          apiError.message = 'Dzeck server is waking up — this usually takes a few seconds';
+        } else {
+          apiError.message = error.response.statusText || 'Request failed';
+        }
       }
     } else if (error.request) {
+      // No readable response: either the user is offline or the backend
+      // machine is asleep and the gateway reply was blocked by CORS.
       apiError.code = 503;
-      apiError.message = 'Network error, please check your connection';
+      apiError.serverUnreachable = true;
+      apiError.message = 'Cannot reach the Dzeck server';
     }
 
     console.error('API Error:', apiError);
     return Promise.reject(apiError);
   }
 );
+
+/**
+ * Probe whether the backend machine is awake and serving.
+ *
+ * When the machine is up, `${host}/docs` answers 200 with CORS headers and
+ * the probe resolves readable. When the machine is asleep the InstaBox
+ * gateway answers 409/503 WITHOUT CORS headers, so the fetch rejects —
+ * which is exactly the signal the UI needs ("server not serving yet").
+ */
+export async function probeBackendHealth(timeoutMs = 8000): Promise<{
+  ok: boolean;
+  retryAfterSeconds?: number;
+}> {
+  const probeUrl = API_CONFIG.host ? `${API_CONFIG.host}/docs` : '/docs';
+  try {
+    const res = await axios.get(probeUrl, {
+      timeout: timeoutMs,
+      // raw axios instance so interceptors do not recurse on probe failures
+    } as any);
+    // Any readable response from the backend origin means it is serving
+    return { ok: res.status >= 200 && res.status < 500 ? true : false };
+  } catch (err: any) {
+    // Readable gateway error response (CORS allowed): parse retry-after
+    if (err?.response) {
+      const retryAfter =
+        parseInt(err.response.headers?.['retry-after'] || '', 10) ||
+        err.response.data?.error?.retryAfterSeconds;
+      return { ok: false, retryAfterSeconds: retryAfter || undefined };
+    }
+    return { ok: false };
+  }
+}
+
+/**
+ * Wait until the backend machine is serving again.
+ *
+ * Polls `probeBackendHealth` every `intervalMs` until it succeeds or
+ * `maxWaitMs` elapses. Returns true when the backend is back.
+ */
+export async function waitForBackend(
+  options: {
+    maxWaitMs?: number;
+    intervalMs?: number;
+    onTick?: (elapsedMs: number, retryAfterSeconds?: number) => void;
+  } = {}
+): Promise<boolean> {
+  const { maxWaitMs = 5 * 60 * 1000, intervalMs = 4000, onTick } = options;
+  const start = Date.now();
+  while (Date.now() - start < maxWaitMs) {
+    const { ok, retryAfterSeconds } = await probeBackendHealth();
+    if (ok) return true;
+    onTick?.(Date.now() - start, retryAfterSeconds);
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+  // final chance
+  const final = await probeBackendHealth();
+  return final.ok;
+}
 
 /**
  * Resolve a backend-relative path (e.g. signed file URL "/api/v1/files/x")
