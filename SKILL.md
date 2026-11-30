@@ -300,6 +300,17 @@ requests → plan → tools → verified delivery. Key mechanics (commit
 - `DockerSandbox._request` reconnects once on transport errors; it accepts
   full URLs OR plain paths (call sites pass full URLs — double-prefix was
   `InvalidURL: Invalid port '8080http:'`).
+- SHELL OUTPUT VISIBILITY (commit `77380d0`, verified 2026-11-30): InstaBox
+  `shell/exec` returns `status:"completed"+output` for fast commands but
+  `status:"running",output:null` for long ones, and `shell/wait` returned
+  ONLY the return code — the model never saw command output and blind
+  re-ran create-next-app 3x + 15 inspection commands. Fix: `ShellToolkit.
+  shell_wait` now attaches the latest `output` (success or timeout), and
+  `shell_exec` running results explain that one `shell_wait` brings
+  code + output. Verified e2e (`scripts/e2e_agent_test.py`): AI chains
+  `wc -l && cat`, reads real output (explained `wc -l` = 2 trailing-newline
+  nuance), zero duplicate commands. Keep this enrichment — do not revert
+  to raw sandbox results.
 - Skill sync is fingerprint-cached per user (`_sync_fingerprints`); expect
   "Synced N skill package(s)" only when the skill set actually changed.
 
