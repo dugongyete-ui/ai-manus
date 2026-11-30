@@ -120,6 +120,26 @@ class AgentDomainService:
             task = await self._get_task(session)
 
             if message:
+                # The task registry is process-local: after a backend restart
+                # (deploy, machine pause/resume) `task_id` may point to a task
+                # that no longer exists while Mongo still says RUNNING. A
+                # session left in that state would crash on every new message
+                # (`task.run()` on None) and never answer again. Revive it.
+                task_alive = False
+                if task is not None:
+                    try:
+                        task_alive = not await task.is_done()
+                    except Exception:
+                        task_alive = False
+                if session.status == SessionStatus.RUNNING and not task_alive:
+                    logger.warning(
+                        f"Session {session_id} stuck in RUNNING with no live task — "
+                        f"reviving (stale status from a backend restart?)"
+                    )
+                    await self._session_repository.update_status(
+                        session_id, SessionStatus.COMPLETED
+                    )
+                    session.status = SessionStatus.COMPLETED
                 if session.status != SessionStatus.RUNNING:
                     task = await self._create_task(session)
                     if not task:

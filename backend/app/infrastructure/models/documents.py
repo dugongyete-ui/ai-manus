@@ -143,6 +143,24 @@ class SessionDocument(BaseDocument[Session], id_field="session_id", domain_model
             ),
         ]
 
+    # Fields that are ONLY mutated through their dedicated repository methods
+    # (add_event / add_file / remove_file use targeted $push / $pull updates).
+    # save() writes a possibly stale in-memory snapshot of the session; letting
+    # it overwrite `events` could erase messages that were persisted after that
+    # snapshot was taken (context loss).
+    _SAVE_EXCLUDED_FIELDS = ("events", "files")
+
+    def update_from_domain(self, domain_obj: Session) -> None:
+        """Update the document from a domain Session, without touching
+        event/file collections (managed exclusively by add_event/add_file)."""
+        data = domain_obj.model_dump(exclude={'id', 'created_at', *self._SAVE_EXCLUDED_FIELDS})
+        data[self._ID_FIELD] = domain_obj.id
+        if hasattr(self, 'updated_at'):
+            data['updated_at'] = datetime.now(UTC)
+
+        for field, value in data.items():
+            setattr(self, field, value)
+
 
 class ProjectDocument(BaseDocument[Project], id_field="project_id", domain_model_class=Project):
     """MongoDB document for Project"""

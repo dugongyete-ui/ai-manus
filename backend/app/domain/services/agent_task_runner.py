@@ -461,6 +461,15 @@ class AgentTaskRunner(TaskRunner):
                     )
                 
                 flow = self._run_chat(message_obj) if is_chat else self._run_flow(message_obj)
+                # NOTE: the flow MUST run to completion (final assistant
+                # MessageEvent + DoneEvent persisted) before the next queued
+                # input is popped. An earlier version broke out of the stream
+                # as soon as another user message was queued — that discarded
+                # the in-flight reply, so it was never saved to Mongo and the
+                # next turn's history had a hole (user → user with no
+                # assistant reply), which looked like the assistant "losing
+                # context". Queued messages are handled by the outer while
+                # loop right after the flow finishes.
                 async for event in flow:
                     # Flip WAITING before streaming WaitEvent so consumers that
                     # read Mongo for the trailing status_update do not see RUNNING.
@@ -476,8 +485,6 @@ class AgentTaskRunner(TaskRunner):
                     elif isinstance(event, MessageEvent):
                         await self._session_repository.update_latest_message(self._session_id, event.message, event.timestamp)
                         await self._session_repository.increment_unread_message_count(self._session_id)
-                    if not await task.input_stream.is_empty():
-                        break
 
             await self._session_repository.update_status(self._session_id, SessionStatus.COMPLETED)
         except asyncio.CancelledError:
