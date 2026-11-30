@@ -1,15 +1,16 @@
 from typing import AsyncGenerator, Optional
+import asyncio
 import logging
 import uuid
 from app.domain.models.plan import Plan, Step
-from app.domain.models.message import Message, LLMMessage
+from app.domain.models.message import Message, LLMMessage, Role
 from app.domain.models.agent_output import PlanOutput, PlanUpdateOutput
 from app.domain.services.agents.base import BaseAgent, StructuredOutputEvent
-from app.domain.services.agents.plan_stream import PlanArgsScanner
 from app.domain.services.prompts.system import build_system_prompt
 from app.domain.services.prompts.planner import (
     CREATE_PLAN_PROMPT,
     UPDATE_PLAN_PROMPT,
+    PLANNER_INTRO_SYSTEM,
     PLANNER_ROLE_PROMPT,
 )
 from app.domain.models.event import (
@@ -83,9 +84,10 @@ class PlannerAgent(BaseAgent):
         # Kept as a reference so the overview is rendered lazily, after
         # runtime-discovered tools (e.g. MCP) have been initialized.
         self._capability_toolkits = capability_toolkits
-        # Streaming state for the current create_plan call (see below).
+        # Message id of the intro reply streamed for the current create_plan
+        # call — plan_act reuses it for the authoritative MessageEvent so the
+        # client replaces the live bubble in place.
         self.stream_message_id: Optional[str] = None
-        self.stream_message_delivered: bool = False
 
     def build_system_prompt(self) -> str:
         return build_system_prompt(
@@ -118,25 +120,44 @@ class PlannerAgent(BaseAgent):
             toolkit=self,
         )
 
-    async def create_plan(self, message: Message) -> AsyncGenerator[BaseEvent, None]:
+    async def create_plan(
+        self,
+        message: Message,
+        prior_context: Optional[str] = None,
+    ) -> AsyncGenerator[BaseEvent, None]:
+        """Plan a turn with true per-chunk first-response streaming.
+
+        NVIDIA NIM (and most OpenAI-compatible gateways) deliver tool-call
+        arguments as ONE final chunk — args can never stream. So the visible
+        first reply is produced by a separate plain-content call (which
+        genuinely streams token by chunk) run IN PARALLEL with the plan
+        submission call. The user starts reading at the model's first-token
+        latency while title/steps are still generating.
+        """
         request = CREATE_PLAN_PROMPT.format(
             message=message.message,
-            attachments="\n".join(message.attachments)
+            attachments="\n".join(message.attachments),
         )
+        if prior_context:
+            request += (
+                "\n\n<conversation_so_far>\n"
+                f"{prior_context}\n"
+                "</conversation_so_far>\n"
+                "Ground the plan in this history: never redo work that already "
+                "succeeded, and build on results already collected."
+            )
         self.stream_message_id = None
-        self.stream_message_delivered = False
-        # Fast path: stream the create_plan tool-call args as they generate
-        # and forward the (first-schema-field) ``message`` text to the user
-        # per chunk. Falls back to the blocking path on any failure.
         try:
-            async for event in self._create_plan_streaming(request):
+            async for event in self._create_plan_parallel(request, message, prior_context):
                 yield event
             return
         except Exception:
             logger.warning(
-                "Streaming create_plan failed; falling back to blocking planner",
+                "Parallel planning failed; falling back to blocking planner",
                 exc_info=True,
             )
+            self.stream_message_id = None
+        # Blocking fallback: single forced tool call, no visible streaming.
         async for event in self.execute(request, output_tool=CREATE_PLAN_TOOL):
             if isinstance(event, StructuredOutputEvent):
                 output: PlanOutput = event.output
@@ -144,106 +165,112 @@ class PlannerAgent(BaseAgent):
                 plan = Plan.model_validate(output.model_dump())
                 yield PlanEvent(status=PlanStatus.CREATED, plan=plan)
             elif isinstance(event, ToolEvent):
-                # Planning never executes tools. Hallucinated executor calls
-                # (redirected to a corrective stub) must not reach the user's
-                # timeline as phantom tool runs.
                 continue
             else:
                 yield event
 
-    async def _create_plan_streaming(
+    async def _create_plan_parallel(
         self,
         request: str,
+        message: Message,
+        prior_context: Optional[str],
     ) -> AsyncGenerator[BaseEvent, None]:
-        """Streaming variant of create_plan via native tool-call args deltas.
-
-        Memory is only mutated after the plan validates, so a mid-stream
-        failure leaves state untouched for the blocking fallback.
-        """
+        """Intro streaming call + plan submission call, run in parallel."""
         await self._ensure_memory()
-        user_msg = LLMMessage.user(request)
-        context = list(self.memory.get_messages()) + [user_msg]
         if self.memory.estimate_tokens() > self.max_context_tokens:
             self.memory.compact(max_tokens=self.max_context_tokens)
             await self._repository.save_memory(self._agent_id, self.name, self.memory)
-            context = list(self.memory.get_messages()) + [user_msg]
 
-        scanner = PlanArgsScanner()
-        message_id = str(uuid.uuid4())
-        result: List[LLMMessage] = []
-        emitted = False
-        # Mirror BaseAgent.execute(): activate the output tool so
-        # get_tool_schemas() includes it and tool_choice pins to create_plan
-        # (without this the request goes out with empty tools + "required"
-        # and the API rejects it with 400).
-        self._output_tool = CREATE_PLAN_TOOL
+        plan_task = asyncio.create_task(self._submit_plan(request))
+        intro_id = str(uuid.uuid4())
+        intro_text = ""
         try:
-            async for delta in self._llm.ask_stream(
-                context,
-                tools=self.get_tool_schemas(),
-                tool_choice=self._effective_tool_choice(),
-                result_out=result,
-            ):
-                msg_delta, _steps = scanner.feed(delta)
-                if msg_delta:
-                    emitted = True
-                    self.stream_message_id = message_id
+            # Phase 1 — stream the first reply as plain content. Read-only on
+            # memory: the plan task owns memory mutation for this turn.
+            intro_context = self._intro_context(message, prior_context)
+            result: List[LLMMessage] = []
+            try:
+                async for delta in self._llm.ask_stream(intro_context, result_out=result):
+                    intro_text += delta
+                    self.stream_message_id = intro_id
                     yield MessageDeltaEvent(
                         role="assistant",
-                        delta=msg_delta,
-                        message_id=message_id,
+                        delta=delta,
+                        message_id=intro_id,
                     )
-            tail = scanner.finish()
-            if tail:
-                emitted = True
-                self.stream_message_id = message_id
-                yield MessageDeltaEvent(
-                    role="assistant",
-                    delta=tail,
-                    message_id=message_id,
+            except Exception:
+                logger.warning(
+                    "Planner intro stream failed; falling back to plan.message",
+                    exc_info=True,
                 )
+            if not intro_text.strip() and result and result[0].content:
+                intro_text = result[0].content.strip()
 
-            final = result[0] if result else None
-            if final is None or not final.tool_calls:
-                raise _PlanStreamError("planner streamed no tool call")
-            args = next(
-                (
-                    tc.args
-                    for tc in final.tool_calls
-                    if tc.name == CREATE_PLAN_TOOL.name
-                ),
-                None,
-            )
-            if args is None:
-                raise _PlanStreamError(
-                    f"planner called {final.tool_calls[0].name} instead of create_plan"
-                )
-            output = CREATE_PLAN_TOOL.validate(args)
+            # Phase 2 — collect the plan submitted by the parallel call.
+            output = await plan_task
+            if output is None:
+                raise _PlanStreamError("planner did not submit create_plan")
             plan = Plan.model_validate(output.model_dump())
-
-            # Keep memory identical to the blocking path (user turn + assistant
-            # tool call), persisted only after the plan validates.
-            self.memory.add_messages([user_msg, final])
-            await self._repository.save_memory(self._agent_id, self.name, self.memory)
-
-            self.stream_message_id = message_id
-            logger.info(f"Planner streamed plan: {output.title}")
+            # The user already read the streamed intro — make it authoritative
+            # so the final MessageEvent replaces the live bubble in place.
+            if intro_text.strip():
+                plan.message = intro_text.strip()
+            self.stream_message_id = intro_id
+            logger.info(f"Planner created plan: {output.title}")
             yield PlanEvent(status=PlanStatus.CREATED, plan=plan)
-        except Exception:
-            if emitted:
-                # Close the live bubble with what streamed so far; the flow
-                # still emits the authoritative plan.message afterwards with
-                # the same message_id, so the client replaces it in place.
-                self.stream_message_delivered = True
-                self.stream_message_id = message_id
-                yield MessageEvent(
-                    role="assistant",
-                    message=scanner.message_so_far,
-                    message_id=message_id,
-                )
-            raise
         finally:
-            self._output_tool = None
+            if not plan_task.done():
+                plan_task.cancel()
+                try:
+                    await plan_task
+                except (asyncio.CancelledError, Exception):
+                    pass
+
+    def _intro_context(
+        self,
+        message: Message,
+        prior_context: Optional[str],
+    ) -> List[LLMMessage]:
+        """Messages for the streaming intro call (read-only memory snapshot)."""
+        intro_request = (
+            "Write the first reply to the user's latest message below. One to "
+            "three natural sentences: show you understood the goal and say what "
+            "you will do. If the request is pure conversation, this reply IS "
+            "the complete answer — answer it fully and naturally."
+        )
+        if prior_context:
+            intro_request += (
+                "\n\n<conversation_so_far>\n"
+                f"{prior_context}\n"
+                "</conversation_so_far>\n"
+                "Ground the reply in this history: never promise work that is "
+                "already done, and never re-collect information already gathered."
+            )
+        intro_request += f"\n\nUser message:\n{message.message}"
+        return [
+            LLMMessage(role=Role.SYSTEM, content=self._intro_system_prompt()),
+            LLMMessage.user(intro_request),
+        ]
+
+    def _intro_system_prompt(self) -> str:
+        from app.domain.services.prompts.planner import PLANNER_INTRO_SYSTEM
+
+        base = self.build_system_prompt()
+        return f"{base}\n{PLANNER_INTRO_SYSTEM}"
+
+    async def _submit_plan(self, request: str) -> Optional[PlanOutput]:
+        """Submit the plan through the blocking tool-call loop.
+
+        Runs in a parallel task while the intro streams. Uses BaseAgent.execute
+        so memory keeps the full, correctly paired sequence (user turn ->
+        assistant create_plan call -> tool response) — the pairing gap that
+        used to make roll_back wipe every prior plan from context.
+        """
+        output: Optional[PlanOutput] = None
+        async for event in self.execute(request, output_tool=CREATE_PLAN_TOOL):
+            if isinstance(event, StructuredOutputEvent):
+                output = event.output  # type: ignore[assignment]
+        return output
 
     async def update_plan(self, plan: Plan, step: Step) -> AsyncGenerator[BaseEvent, None]:
         request = UPDATE_PLAN_PROMPT.format(plan=plan.dump_json(), step=step.model_dump_json())

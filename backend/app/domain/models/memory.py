@@ -65,7 +65,7 @@ class Memory(BaseModel):
                 total += estimate_tokens(json.dumps(tool_call.args, default=str))
         return total
 
-    def compact(self, max_tokens: int = 0, keep_recent: int = 10) -> None:
+    def compact(self, max_tokens: int = 0, keep_recent: int = 16) -> None:
         """Elide old tool results until the memory fits the token budget.
 
         Args:

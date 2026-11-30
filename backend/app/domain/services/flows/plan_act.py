@@ -22,7 +22,7 @@ from app.domain.models.event import (
 from app.domain.models.file import FileInfo
 from app.domain.models.message import Message
 from app.domain.models.plan import ExecutionStatus, Step
-from app.domain.models.session import SessionStatus
+from app.domain.models.session import Session, SessionStatus
 from app.domain.repositories.agent_repository import AgentRepository
 from app.domain.repositories.project_repository import ProjectRepository
 from app.domain.repositories.session_repository import SessionRepository
@@ -46,6 +46,11 @@ _WORK_TOOLKITS = frozenset({"shell", "file", "browser", "search", "mcp", "skill"
 # Total time the flow waits for the sandbox to come back before giving up on
 # the current turn (the probe itself keeps retrying inside ensure_sandbox).
 _COMPUTER_READY_BUDGET_SECONDS = 90.0
+
+# Conversation recap limits: keep planner context small but informative.
+_RECAP_MAX_TURNS = 3
+_RECAP_MAX_ITEM_CHARS = 600
+_RECAP_MAX_CHARS = 4000
 
 
 def _computer_down_notice(language: str) -> str:
@@ -239,6 +244,71 @@ class PlanActFlow(BaseFlow):
                 delay = min(delay * 1.5, 15.0)
                 attempt += 1
 
+    def _conversation_recap(self, session: Session, current: Message) -> str:
+        """Compact recap of prior turns so the planner never re-does work.
+
+        The planner's own memory only carries its past create_plan calls; it
+        never sees what the executor actually produced. This recap adds user
+        messages, plan outcomes, and the assistant's delivered results from
+        session events — enough to plan follow-ups like "turn that summary
+        into a .md file" without re-collecting anything.
+        """
+        if not session:
+            return ""
+        lines: list[str] = []
+        pending_plan: Optional[dict] = None
+        for event in (getattr(session, "events", None) or []):
+            etype = getattr(event, "type", None)
+            if etype == "message":
+                role = getattr(event, "role", "")
+                text = (getattr(event, "message", "") or "").strip()
+                if not text:
+                    continue
+                if role == "user":
+                    if text == (current.message or "").strip():
+                        continue  # the current request is passed separately
+                    lines.append(f"user: {self._clip(text)}")
+                elif role == "assistant" and text:
+                    lines.append(f"assistant delivered: {self._clip(text)}")
+            elif etype == "plan":
+                plan = getattr(event, "plan", None)
+                if not plan:
+                    continue
+                status = getattr(event, "status", "")
+                pending_plan = {
+                    "title": getattr(plan, "title", "") or "",
+                    "steps": [
+                        {
+                            "description": getattr(s, "description", "") or "",
+                            "status": getattr(getattr(s, "status", None), "value", ""),
+                            "success": bool(getattr(s, "success", False)),
+                        }
+                        for s in (getattr(plan, "steps", None) or [])
+                    ],
+                    "status": status,
+                }
+            elif etype == "done":
+                if pending_plan:
+                    steps_line = "; ".join(
+                        f"[{s['status']}{'/ok' if s['success'] else ''}] {self._clip(s['description'], 160)}"
+                        for s in pending_plan["steps"]
+                    )
+                    lines.append(
+                        f"plan '{pending_plan['title']}' ({pending_plan['status']}): {steps_line}"
+                    )
+                    pending_plan = None
+        if not lines:
+            return ""
+        recap = "\n".join(lines[-_RECAP_MAX_TURNS * 4 :])
+        return self._clip(recap, _RECAP_MAX_CHARS)
+
+    @staticmethod
+    def _clip(text: str, limit: int = _RECAP_MAX_ITEM_CHARS) -> str:
+        text = (text or '').strip()
+        if len(text) <= limit:
+            return text
+        return text[:limit] + '…'
+
     async def run(self, message: Message) -> AsyncGenerator[BaseEvent, None]:
         self._done = False
         session = await self._session_repository.find_by_id(self._session_id)
@@ -267,12 +337,15 @@ class PlanActFlow(BaseFlow):
         self.plan = session.get_last_plan()
 
         step = None
+        recap = self._conversation_recap(session, message)
         while True:
             if self.status == AgentStatus.IDLE:
                 self.status = AgentStatus.PLANNING
 
             elif self.status == AgentStatus.PLANNING:
-                async for event in self.planner.create_plan(message):
+                async for event in self.planner.create_plan(
+                    message, prior_context=recap
+                ):
                     if isinstance(event, PlanEvent) and event.status == PlanStatus.CREATED:
                         plan = event.plan
                         if message.skill and plan:

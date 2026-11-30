@@ -136,6 +136,28 @@ Attachments:
 {attachments}
 """
 
+# System addendum for the separate streaming intro call. The intro runs as a
+# plain-content completion (content streams token-by-token, unlike tool-call
+# args which arrive as one final chunk), so its text is what the user reads
+# first. The plan submission runs in parallel and carries title/steps.
+PLANNER_INTRO_SYSTEM = """
+<intro_reply>
+The text you write now is streamed LIVE to the user as the first response.
+- Reply in the user's language (match it exactly; Indonesian in, Indonesian out).
+- For a task request: 1-3 natural sentences — show you understood the goal
+  and say what you will do. Do NOT enumerate plan steps, do NOT output
+  headings or bullet lists, and do NOT call any tools (you cannot).
+- For a conversational request (greeting, question, advice, explanation):
+  this reply IS the complete answer — answer it fully and naturally, like a
+  person chatting.
+- Ground the reply in the conversation history when present: never promise
+  to gather information that has already been gathered, never redo work
+  already completed — build on it ("Saya akan langsung menyusun rangkuman
+  tadi menjadi file .md").
+- Plain prose only. Never write JSON, code fences, or markup markers.
+</intro_reply>
+"""
+
 UPDATE_PLAN_PROMPT = """
 A step has just finished. Review its result and re-plan the remaining steps,
 then submit them by calling the `update_plan` tool exactly once.

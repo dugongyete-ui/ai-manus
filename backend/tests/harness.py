@@ -60,6 +60,35 @@ class ScriptedLLM:
         })
         return self.responses.pop(0)
 
+    async def ask_stream(self, messages, tools=None, response_format=None,
+                         tool_choice=None, result_out=None):
+        """Stream shim for the two-phase planner.
+
+        The planner streams the intro via a plain-content call (ask_stream)
+        and submits the plan via a tool-call call (ask). When the next
+        scripted response is a tool-call message (older tests that script
+        only the plan), synthesize a default intro instead of consuming the
+        scripted plan response. Explicit plain-content scripts are consumed.
+        """
+        next_response = self.responses[0] if self.responses else None
+        if next_response is not None and getattr(next_response, "tool_calls", None):
+            message = LLMMessage.assistant(
+                content="Baik, saya kerjakan sekarang."
+            )
+        else:
+            message = await self.ask(
+                messages, tools=tools, response_format=response_format,
+                tool_choice=tool_choice,
+            )
+        if result_out is not None:
+            result_out.append(message)
+        content = message.content or ""
+        if not content:
+            return
+        step = max(1, len(content) // 4)
+        for i in range(0, len(content), step):
+            yield content[i : i + step]
+
     async def parse_json(self, text: str):
         raise AssertionError("parse_json must not be used by the agent loop")
 

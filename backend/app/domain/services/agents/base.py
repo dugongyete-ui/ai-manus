@@ -469,5 +469,10 @@ class BaseAgent(ABC):
     
     async def compact_memory(self) -> None:
         await self._ensure_memory()
-        self.memory.compact()
+        # Budget-aware: elide old tool results ONLY when the context actually
+        # exceeds the token budget. The previous unconditional compaction
+        # wiped every tool result between steps, so follow-up turns had no
+        # memory of what was found ("context amnesia") and the executor had
+        # to re-collect information it already had.
+        self.memory.compact(max_tokens=self.max_context_tokens, keep_recent=16)
         await self._repository.save_memory(self._agent_id, self.name, self.memory)
