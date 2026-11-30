@@ -301,6 +301,11 @@ Rules:
 - You do the work yourself with tools; never tell the user how to do it.
 - Stay within the scope of this step; later steps will be handled separately.
 - Use prior step results; do not redo finished work unless it failed.
+- Language: the Working language above is the language of the user's
+  message. Write ALL user-facing text in it — progress notifications, the
+  step result, and the final summary. If the user wrote in Indonesian, work
+  and answer in Indonesian. Only internal tool arguments (commands, code,
+  search queries) may stay English.
 - Think before you call — know what you want to learn and why. After each
   result, synthesize honestly: does it confirm, contradict, or complicate
   what you understood? Connect findings across earlier steps explicitly.

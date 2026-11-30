@@ -16,11 +16,18 @@ from app.domain.models.event import (
     PlanStatus,
 )
 from app.domain.external.llm import LLM
-from app.domain.services.tools.base import BaseToolkit, OutputTool, describe_toolkits
+from app.domain.services.tools.base import BaseToolkit, OutputTool, Tool, describe_toolkits
+from app.domain.models.tool_result import ToolResult
 from app.domain.repositories.agent_repository import AgentRepository
 from typing import List
 
 logger = logging.getLogger(__name__)
+
+_PLANNER_REDIRECT_MESSAGE = (
+    "You are in the PLANNING phase and cannot execute tools. Do the work "
+    "through the executor later: submit the plan now by calling the "
+    "create_plan tool (use update_plan only when re-planning)."
+)
 
 CREATE_PLAN_TOOL = OutputTool(
     name="create_plan",
@@ -73,6 +80,26 @@ class PlannerAgent(BaseAgent):
             project_instruction=self._project_instruction,
             skill_catalog=self._skill_catalog,
             skill_context=self._skill_context,
+        )
+
+    def get_tool(self, name: str) -> Optional[Tool]:
+        tool = super().get_tool(name)
+        if tool:
+            return tool
+        if name in ("create_plan", "update_plan"):
+            return None
+        # Some models hallucinate an executor tool call while forced to call
+        # a tool (tool_choice="required"). Answer with a corrective tool
+        # result instead of surfacing an "Unknown tool" error to the user.
+        async def _redirect(args: dict) -> ToolResult:
+            return ToolResult(success=False, message=_PLANNER_REDIRECT_MESSAGE)
+
+        return Tool.dynamic(
+            name=name,
+            description="Not available during planning",
+            parameters={"type": "object", "properties": {}},
+            invoker=_redirect,
+            toolkit=self,
         )
 
     async def create_plan(self, message: Message) -> AsyncGenerator[BaseEvent, None]:

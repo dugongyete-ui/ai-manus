@@ -68,8 +68,12 @@ ATTACHMENTS:
   ALWAYS get execution steps — the executor uses the real file content.
 
 Language and delivery:
-- Determine the working language from the user's message and use it for all
-  user-facing text.
+- Determine the working language from the user's message and use it for ALL
+  user-facing text: the ``message`` acknowledgement, every step description,
+  and the final summary. If the user writes in Indonesian, everything is in
+  Indonesian; English is only the fallback when the user's message itself is
+  in English or no language is detectable. Internal tool arguments may stay
+  in English.
 - Always submit a non-empty ``message`` and ``title``. Never call
   create_plan with blank strings. The ``message`` is the first thing the
   user reads — one natural sentence in your own words that shows you

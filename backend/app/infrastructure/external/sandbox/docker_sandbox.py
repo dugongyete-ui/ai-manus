@@ -169,7 +169,7 @@ class DockerSandbox(Sandbox):
 
         max_retries = 30  # Maximum number of retries
         retry_interval = 2  # Seconds between retries
-        
+
         for attempt in range(max_retries):
             try:
                 response = await self.client.get(f"{self.base_url}/api/v1/supervisor/status")
@@ -214,6 +214,19 @@ class DockerSandbox(Sandbox):
                     await asyncio.sleep(retry_interval)
                     
             except Exception as e:
+                # Remote gateways (e.g. instabox) may run an older sandbox
+                # service without the supervisor status route. The sandbox
+                # itself is already up in that deployment — waiting 30
+                # retries (60s) per task is pure latency, so treat 404 as
+                # "sandbox ready" and continue immediately.
+                status_code = getattr(getattr(e, "response", None), "status_code", None)
+                if status_code == 404:
+                    logger.info(
+                        "Supervisor status endpoint unavailable (%s) — "
+                        "treating remote sandbox as ready",
+                        self.base_url,
+                    )
+                    return
                 logger.warning(f"Failed to check supervisor status (attempt {attempt + 1}/{max_retries}): {str(e)}")
                 await asyncio.sleep(retry_interval)
         
