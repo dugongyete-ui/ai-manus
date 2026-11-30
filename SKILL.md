@@ -401,7 +401,7 @@ Frontend changes never need InstaBox — just rebuild dist on z.ai and restart
 `setsid nohup bun run preview ... &` from a subshell — a plain `&` dies with
 the shell session.
 
-## 5b. STREAMING FIRST RESPONSE (2026-11-30)
+## 5b. STREAMING FIRST RESPONSE (2026-11-30, two-phase planner)
 
 Both modes stream the first reply per chunk via `message_delta` events
 (stream-only — never persisted to session.events):
@@ -410,54 +410,40 @@ Both modes stream the first reply per chunk via `message_delta` events
   `<think>` tags never leak). The agent-mode-gate JSON (bare `{` or ` ``` `
   fence at reply start) is HELD back from the stream and replaced by the
   confirmation card; ordinary fenced code replies stream normally.
-- **Agent mode** (`PlannerAgent._create_plan_streaming`): the create_plan
-  tool-call ARGS stream through `PlanArgsScanner` (plan_stream.py), which
-  incrementally extracts the `message` field (first in PlanOutput schema) →
-  the intro reply lands while title/goal/steps are still generating. Memory
-  mutates only after the plan validates; any failure falls back to the
-  blocking planner (mid-stream failure closes the live bubble with the
-  partial text; the final MessageEvent carries the same `message_id` so the
-  client replaces it in place).
-- GOTCHA: the streaming planner MUST set `self._output_tool = CREATE_PLAN_TOOL`
-  (mirrors BaseAgent.execute) — otherwise tools goes out empty with
-  tool_choice="required" and NIM 400s.
-- Marker in backend log on success: `Planner streamed plan: <title>`;
-  on fallback: `Streaming create_plan failed` (grep these after deploys).
+- **Agent mode** (`PlannerAgent.create_plan`, two-phase parallel):
+  NVIDIA NIM delivers tool-call ARGUMENTS as ONE final chunk (measured:
+  852B args in a single chunk at T+2.7s) — tool args can NEVER stream.
+  So the visible first reply comes from a separate PLAIN-CONTENT call
+  (`ask_stream`, ~0.7s TTFB, dozens of chunks) run IN PARALLEL with the
+  forced `create_plan` tool call. The streamed intro text overrides
+  `plan.message`, so the final `message` event (same `message_id`) replaces
+  the live bubble in place. On any failure the whole thing falls back to
+  the blocking single-call planner.
 
-Restore sandbox Chrome (CDP :8222) when browser screenshots break
-(verified 2026-11-30). Symptom: every browser tool completes with
-`content: null` and backend log repeats
-`failed to generate tool content: All connection attempts failed`
-(agent_task_runner._get_browser_screenshot → CDP 127.0.0.1:8222 dead;
-supervisord socket dead so `program:chrome` stays down). A stray AI-launched
-chromium (`--remote-debugging-port=9222`, user-data-dir=/tmp/chrome_fresh)
-may also linger on the display — kill it first, then relaunch per
-`supervisord.conf` `program:chrome`:
-```bash
-# via the exec API (§5 above):
-pkill -f chrome_fresh; sleep 1
-DISPLAY=:99 setsid nohup /usr/bin/chromium \
-  --user-data-dir=/data/manus-sandbox/chrome-profile --display=:99 \
-  --window-size=1280,1029 --start-maximized --no-sandbox \
-  --disable-dev-shm-usage --disable-setuid-sandbox \
-  --disable-accelerated-2d-canvas --disable-gpu \
-  --disable-features=WelcomeExperience,SigninPromo --no-first-run \
-  --no-default-browser-check --disable-infobars --test-type \
-  --disable-popup-blocking --disable-gpu-sandbox --no-xshm \
-  --new-window=false --disable-notifications --disable-extensions \
-  --disable-component-extensions-with-background-pages \
-  --disable-prompt-on-repost --disable-dialogs --disable-modal-dialogs \
-  --disable-web-security --disable-site-isolation-trials \
-  --remote-allow-origins=* --remote-debugging-address=0.0.0.0 \
-  --remote-debugging-port=8222 \
-  >> /data/manus-sandbox/logs/chrome-manual.log 2>&1 < /dev/null &
-# verify: curl -s -m 5 http://127.0.0.1:8222/json/version  → "Browser": "Chrome/..."
-```
-Xvfb :99 / x11vnc / websockify / sandbox :8080 usually survive and do NOT
-need restarting. After CDP returns, new browser tool events carry
-`content.screenshot` again (Computer panel replay shows the PNG).
+### CONTEXT MEMORY (same date — "seperti tidak ingat konteks" fix)
+- Planner memory previously kept assistant(create_plan) WITHOUT its tool
+  response → broken pairing → every new message `roll_back()`-ed the prior
+  plan: zero context on follow-ups (generic acks, re-search). The plan now
+  goes through `BaseAgent.execute`, which persists the tool response; prior
+  plans survive across turns (verified in Mongo: [system, user, ai(tc),
+  tool, user, ai(tc), tool...]).
+- `PlanActFlow._conversation_recap(session)` injects user messages, plan
+  outcomes, and delivered results into create_plan + intro prompts
+  (`<conversation_so_far>`) so follow-ups build on prior work.
+- `BaseAgent.compact_memory` elides old tool results ONLY when over the
+  token budget (was: unconditional wipe between steps → executor amnesia).
+- Verified e2e on InstaBox (2026-11-30): turn-2 "kirim rangkuman jadi .md"
+  produced "Saya akan mengambil ringkasan yang sudah diverifikasi
+  sebelumnya..." with NO re-search; turn-1 intro streamed 26 chunks before
+  title/plan events.
 
----
+### WS AUTH NOTE (verified 2026-11-30)
+- Backend WS routes live at `/api/v1/ws/chat` (mounted under the API
+  prefix). The InstaBox edge gateway maps the frontend's `/ws/chat` →
+  backend path, so browsers work; direct probes must use `/api/v1/ws/chat`
+  with `?token=` or Bearer. The gateway strips Authorization/query for WS
+  upgrades from non-browser clients — browser auth relies on the session
+  COOKIE, which the gateway forwards.
 
 ## 6. PERSISTENCE MODEL (what survives what)
 
