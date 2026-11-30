@@ -452,6 +452,7 @@ export default {
   'Ready to login?': '准备登录？',
   'Want to try a different email?': '想换个邮箱？',
   'Go Back': '返回',
+  'Back': '返回',
   'Verification code sent again': '验证码已重新发送',
   'Failed to resend verification code. Please try again.': '重发验证码失败，请重试。',
   'Password updated successfully': '密码更新成功',

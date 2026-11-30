@@ -3,8 +3,16 @@
   <div class="flex size-full min-h-0 min-w-0 flex-1 flex-col bg-[var(--background-gray-main)]">
     <div
       class="flex h-[56px] w-full shrink-0 items-center justify-between py-[12px] ps-[14px] pe-[20px] md:px-[24px] gap-[8px]">
-      <div class="flex-1 text-lg font-[500] leading-[28px] text-[var(--text-primary)]">
-        {{ t('Library') }}
+      <div class="flex items-center gap-1 min-w-0 flex-1">
+        <button type="button"
+          class="flex items-center justify-center size-8 rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-light)] shrink-0"
+          :title="t('Back')" :aria-label="t('Back')"
+          @click="goBack">
+          <ArrowLeft class="size-[18px] text-[var(--icon-secondary)]" :size="18" />
+        </button>
+        <div class="text-lg font-[500] leading-[28px] text-[var(--text-primary)] truncate">
+          {{ t('Library') }}
+        </div>
       </div>
     </div>
 
@@ -228,7 +236,7 @@
 
 <script setup lang="ts">
 import {
-  Check, ChevronDown, CircleEllipsis, FileText, Image as ImageIcon,
+  ArrowLeft, Check, ChevronDown, CircleEllipsis, FileText, Image as ImageIcon,
   LayoutGrid, List, ListFilterPlus, Search, Star,
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
@@ -257,6 +265,17 @@ interface LibraryGroup {
 const { t, locale } = useI18n()
 const router = useRouter()
 const { showFilePreviewer, hideFilePreviewer } = useFilePreviewer()
+
+// Back = real history step when we came from inside the app; otherwise
+// fall back to the chat home so the button never dead-ends.
+const goBack = () => {
+  const from = (window.history.state && window.history.state.back) as string | undefined
+  if (from) {
+    router.back()
+  } else {
+    router.push('/chat')
+  }
+}
 
 const files = ref<LibraryFileItem[]>([])
 const loading = ref(false)

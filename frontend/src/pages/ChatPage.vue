@@ -1,10 +1,13 @@
 <template>
-  <SimpleBar ref="simpleBarRef" @scroll="handleScroll">
-    <!-- Chat column: full-bleed header (Manus) + centered message column -->
-    <div ref="chatContainerRef" class="relative flex flex-col h-full flex-1 min-w-0">
+  <!-- Header + input live OUTSIDE the scroll container (flex column); only
+       the message list scrolls. position:sticky inside SimpleBar loses its
+       stick on long mobile scrolls, which made the top bar (sidebar toggle,
+       Share, files, more) scroll away on phones. -->
+  <div class="flex h-full min-w-0 flex-1 flex-row">
+    <div ref="chatContainerRef" class="relative flex h-full min-w-0 flex-1 flex-col">
       <!-- Official session chrome header bar (CDP: manus.im/app/…) -->
       <div ref="observerRef"
-        class="flex h-[56px] w-full shrink-0 items-center justify-between py-[12px] md:px-[24px] ps-[16px] pe-[20px] md:ps-[16px] md:pe-[20px] gap-1 border-b sticky top-0 z-10 flex-shrink-0 [-webkit-app-region:drag] bg-[var(--background-gray-main)] border-[var(--border-main)]">
+        class="flex h-[56px] w-full shrink-0 items-center justify-between py-[12px] md:px-[24px] ps-[16px] pe-[20px] md:ps-[16px] md:pe-[20px] gap-1 border-b flex-shrink-0 [-webkit-app-region:drag] bg-[var(--background-gray-main)] border-[var(--border-main)] z-10">
         <div class="flex min-w-0 flex-1 items-center gap-1">
           <button type="button"
             class="flex items-center justify-center size-8 rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-light)] md:hidden"
@@ -156,9 +159,12 @@
         </div>
       </div>
 
-      <!-- Official message column (CDP session detail): px-[24px] sm:max-w-[810px] sm:min-w-[360px] -->
-      <div class="mx-auto w-full max-w-full px-[16px] sm:px-[24px] sm:max-w-[810px] sm:min-w-[360px] flex flex-col flex-1">
-        <div class="flex flex-col w-full gap-[12px] pb-[80px] pt-[12px] flex-1 overflow-y-auto">
+      <!-- Message list is the ONLY scrolling region -->
+      <div class="min-h-0 w-full flex-1">
+        <SimpleBar ref="simpleBarRef" @scroll="handleScroll">
+          <!-- Official message column (CDP session detail): px-[24px] sm:max-w-[810px] sm:min-w-[360px] -->
+          <div class="mx-auto w-full max-w-full px-[16px] sm:px-[24px] sm:max-w-[810px] sm:min-w-[360px] flex flex-col">
+            <div class="flex flex-col w-full gap-[12px] pb-[24px] pt-[12px]">
           <ChatMessage v-for="(message, index) in messages" :key="index" :message="message"
             :hideHeader="isConsecutiveAssistant(messages, index)"
             :showLiteBadge="taskMode === 'chat'"
@@ -179,19 +185,22 @@
           <LoadingIndicator v-if="showThinking" :text="$t('Thinking')" />
           <!-- Official running spacer when a step/tool already shows progress -->
           <div v-else-if="isBusy" aria-hidden="true" class="h-5 invisible" />
-        </div>
+            </div>
+          </div>
+        </SimpleBar>
+      </div>
 
-        <div class="flex flex-col bg-[var(--background-gray-main)] sticky bottom-0">
-          <button @click="handleFollow" v-if="!follow"
-            class="flex items-center justify-center w-[36px] h-[36px] rounded-full bg-[var(--background-white-main)] hover:bg-[var(--background-gray-main)] clickable border border-[var(--border-main)] shadow-[0px_5px_16px_0px_var(--shadow-S),0px_0px_1.25px_0px_var(--shadow-S)] absolute -top-20 left-1/2 -translate-x-1/2">
-            <ArrowDown class="text-[var(--icon-primary)]" :size="20" />
-          </button>
-          <TakeControlBanner
-            :visible="showTakeControlBanner"
-            @takeControl="handleTakeControl" />
-          <ChatBox v-model="inputMessage" v-model:attachments="attachments" :rows="1" dense @submit="handleSubmit"
-            :isRunning="isBusy" @stop="handleStop" :placeholder="chatPlaceholder" />
-        </div>
+      <!-- Input dock: outside the scroll area, always visible -->
+      <div class="relative flex flex-col shrink-0 bg-[var(--background-gray-main)]">
+        <button @click="handleFollow" v-if="!follow"
+          class="flex items-center justify-center w-[36px] h-[36px] rounded-full bg-[var(--background-white-main)] hover:bg-[var(--background-gray-main)] clickable border border-[var(--border-main)] shadow-[0px_5px_16px_0px_var(--shadow-S),0px_0px_1.25px_0px_var(--shadow-S)] absolute -top-14 left-1/2 -translate-x-1/2 z-10">
+          <ArrowDown class="text-[var(--icon-primary)]" :size="20" />
+        </button>
+        <TakeControlBanner
+          :visible="showTakeControlBanner"
+          @takeControl="handleTakeControl" />
+        <ChatBox v-model="inputMessage" v-model:attachments="attachments" :rows="1" dense @submit="handleSubmit"
+          :isRunning="isBusy" @stop="handleStop" :placeholder="chatPlaceholder" />
       </div>
     </div>
     <ComputerPanel ref="computerPanel" :sessionId="sessionId" :realTime="realTime"
@@ -199,7 +208,7 @@
       @jumpToRealTime="jumpToRealTime"
       @selectTool="handleSelectTool"
       @useComputer="handleTakeControl" />
-  </SimpleBar>
+  </div>
 </template>
 
 <script setup lang="ts">

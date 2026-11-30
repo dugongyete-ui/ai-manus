@@ -452,6 +452,7 @@ export default {
   'Ready to login?': 'Ready to login?',
   'Want to try a different email?': 'Want to try a different email?',
   'Go Back': 'Go Back',
+  'Back': 'Back',
   'Verification code sent again': 'Verification code sent again',
   'Failed to resend verification code. Please try again.': 'Failed to resend verification code. Please try again.',
   'Password updated successfully': 'Password updated successfully',

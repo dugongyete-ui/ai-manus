@@ -4,7 +4,14 @@
     <div class="flex w-full flex-1 min-h-0 flex-col overflow-y-auto overflow-x-hidden">
       <!-- A9 / uM sticky header (Share skipped per product constraints) -->
       <div class="sticky top-0 z-10 flex h-[56px] w-full shrink-0 items-center justify-between bg-[var(--background-gray-main)] py-[12px] ps-[14px] pe-[20px] md:px-[24px]">
-        <div class="flex items-center" />
+        <div class="flex items-center min-w-0">
+          <button type="button"
+            class="flex items-center justify-center size-8 rounded-[8px] clickable hover:bg-[var(--fill-tsp-white-light)] shrink-0"
+            :title="t('Back')" :aria-label="t('Back')"
+            @click="goBack">
+            <ArrowLeft class="size-[18px] text-[var(--icon-secondary)]" :size="18" />
+          </button>
+        </div>
         <div class="relative flex items-center gap-[4px]" @click.stop>
           <button
             type="button"
@@ -223,7 +230,7 @@
 
 <script setup lang="ts">
 import {
-  ChevronRight, Ellipsis, Folder, MessageSquareDashed, Pencil, Plus, ScrollText, Trash2, X,
+  ArrowLeft, ChevronRight, Ellipsis, Folder, MessageSquareDashed, Pencil, Plus, ScrollText, Trash2, X,
 } from 'lucide-vue-next'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -249,6 +256,17 @@ const { currentUser } = useAuth()
 const { showConfirmDialog, showInputDialog } = useDialog()
 
 const projectId = computed(() => route.params.projectId as string)
+
+// Back = real history step when we came from inside the app; otherwise
+// fall back to the chat home so the button never dead-ends.
+const goBack = () => {
+  const from = (window.history.state && window.history.state.back) as string | undefined
+  if (from) {
+    router.back()
+  } else {
+    router.push('/chat')
+  }
+}
 
 const project = ref<ProjectItem | null>(null)
 const projectsList = ref<ProjectItem[]>([])

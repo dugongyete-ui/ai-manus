@@ -478,6 +478,14 @@ onUnmounted(() => {
   window.removeEventListener('resize', updateViewport)
 })
 
+// Mobile drawer is navigation UI: auto-close after any in-app navigation so
+// the user lands on the destination page, not under the drawer overlay.
+watch(() => route.path, () => {
+  if (isMobileViewport.value && isSessionSidebarShow.value) {
+    isSessionSidebarShow.value = false
+  }
+})
+
 const sessions = ref<ListSessionItem[]>([])
 const projects = ref<ProjectItem[]>([])
 const cancelSessionsListWS = ref<(() => void) | null>(null)
