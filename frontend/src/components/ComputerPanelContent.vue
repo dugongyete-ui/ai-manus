@@ -250,9 +250,14 @@ const { t, locale } = useI18n();
 const { toolInfo } = useToolInfo(toRef(props, 'toolContent'));
 const isMobile = useMediaQuery('(max-width: 767px)');
 
-/** Official ManusComputer root cn(sidebar|dialog) + mobile border-none */
+/** Official ManusComputer root cn(sidebar|dialog). Mobile dialog is
+ *  edge-to-edge full screen: zero border / radius / shadow so no "rim" line
+ *  shows around the panel edges. */
 const shellClass = computed(() => {
   if (props.presentation === 'dialog') {
+    if (isMobile.value) {
+      return 'bg-[var(--background-gray-main)]';
+    }
     return 'rounded-[12px] border border-[var(--border-main)] bg-[var(--background-gray-main)] shadow-[0_24px_24px_-12px_var(--shadow-S),_0_0_0_1px_var(--shadow-M),_0_1px_1px_-0.5px_var(--shadow-M),_0_3px_3px_-1.5px_var(--shadow-M),_0_6px_6px_-3px_var(--shadow-M),_0_12px_12px_-6px_var(--shadow-S),_0_48px_48px_-24px_var(--shadow-XS),_0_10px_20px_1px_var(--shadow-S)]';
   }
   return isMobile.value ? 'border-none' : 'border-l border-[var(--border-main)]';

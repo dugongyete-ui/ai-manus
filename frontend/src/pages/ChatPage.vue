@@ -740,6 +740,16 @@ const handleToolClick = (tool: ToolContent) => {
   if (!isComputerPanelTool(tool.name)) {
     return;
   }
+  // While the agent is running, clicking any computer tool jumps to the LIVE
+  // view. A tool that is navigating/running has no screenshot yet, so opening
+  // the replay snapshot renders a blank panel ("AI looks stuck") until the
+  // user manually presses Jump to live. Official UX: tap tool -> live screen.
+  if (isBusy.value && sessionId.value) {
+    realTime.value = true;
+    const target = lastNoMessageTool.value ?? tool;
+    computerPanel.value?.showComputerPanel(target, true);
+    return;
+  }
   realTime.value = false;
   if (sessionId.value) {
     computerPanel.value?.showComputerPanel(tool, isLiveTool(tool));

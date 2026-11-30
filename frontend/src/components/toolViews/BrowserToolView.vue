@@ -15,6 +15,17 @@
           referrerpolicy="no-referrer"
           :src="imageUrl"
         >
+        <!-- Standby: no live stream and no screenshot captured for this step
+             yet. Never render a silent blank white canvas. -->
+        <div
+          v-else
+          class="w-full h-full flex flex-col items-center justify-center gap-[10px] text-[var(--text-tertiary)] px-6 text-center">
+          <MonitorPlay :size="40" :stroke-width="1.5" class="text-[var(--icon-tertiary)]" />
+          <span class="text-[14px] text-[var(--text-secondary)]">
+            {{ t('No screen capture for this step yet') }}
+          </span>
+          <span class="text-[12px]">{{ t('Dzeck is working — use Jump to live to watch in real time') }}</span>
+        </div>
       </div>
       <button
         v-if="!isShare"
@@ -35,6 +46,7 @@
 import { ToolContent } from '@/types/message';
 import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { MonitorPlay } from 'lucide-vue-next';
 import VNCViewer from '@/components/VNCViewer.vue';
 import TakeOverIcon from '@/components/icons/TakeOverIcon.vue';
 import { eventBus } from '@/utils/eventBus';

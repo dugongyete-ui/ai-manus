@@ -30,16 +30,16 @@
 
   <Teleport to="body">
     <!-- Official ChatComputerDialogPanel (z-upper → z-[1100]).
-         Mobile (<768px): FULL SCREEN — no padding, no rounded inset. The
-         sidebar presentation is desktop-only: on phones it computed a partial
-         width, sat under the session drawer (z-50), and looked like a sliver
-         "open on the right". -->
+         Mobile (<768px): FULL SCREEN — no padding, no rounded inset, no rim
+         line of any kind. The sidebar presentation is desktop-only: on phones
+         it computed a partial width, sat under the session drawer (z-50),
+         and looked like a sliver "open on the right". -->
     <div
       v-if="visible && isShow && toolContent && presentation === 'dialog'"
-      class="fixed inset-0 w-full z-[1100] flex items-center justify-center py-[12px] max-sm:py-0 bg-[var(--background-mask-black)] backdrop-blur-[12px]"
+      class="fixed inset-0 w-full z-[1100] flex items-center justify-center py-[12px] max-md:py-0 bg-[var(--background-mask-black)] backdrop-blur-[12px] max-md:bg-[var(--background-gray-main)] max-md:backdrop-blur-none"
       @click.self="hideComputerPanel">
       <div
-        class="!w-[900px] max-w-[95%] max-h-[1200px] h-full z-10 max-sm:!w-full max-sm:max-w-none max-sm:max-h-none"
+        class="!w-[900px] max-w-[95%] max-h-[1200px] h-full z-10 max-md:!w-full max-md:max-w-none max-md:max-h-none"
         @click.stop>
         <ComputerPanelContent
           presentation="dialog"
