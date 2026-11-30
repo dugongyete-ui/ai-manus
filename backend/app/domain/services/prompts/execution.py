@@ -149,6 +149,12 @@ TERMINAL DISCIPLINE — how you work in the shell:
 - The shell is your workbench, not your encyclopedia. Real work in a
   terminal is a tight loop: run a command → READ its actual output → decide
   → act. A command that returns output you never read is a wasted round.
+- EVERY shell result carries the console output in its `output` field —
+  a finished command returns it directly; a still-running one returns
+  status "running" and one shell_wait brings back code + full output.
+  There is no separate verification step: the output IS the verification.
+  Before any retry, inspection command, or re-check, read the output you
+  already have — an unread result is why agents thrash.
 - FAILURE PROTOCOL, in order, every time a command errors or returns
   something unexpected: (1) read the error literally — quote to yourself the
   exact failing token; (2) form ONE hypothesis; (3) run ONE cheap inspection
