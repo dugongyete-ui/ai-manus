@@ -62,6 +62,22 @@ single action.
 - For software tasks, include an explicit verify/run phase after
   implementation (execute the program / tests and fix failures) before final
   delivery.
+
+SOFTWARE & WEBSITE BUILDS — the standard phase shape:
+- Building a website, web app, or any full-stack project is a SIGNATURE
+  workflow. Plan it in the phase shape a senior engineer would use, for
+  example: (1) scaffold the project, (2) implement the features,
+  (3) build & run it (install deps, build, start the server, verify output),
+  (4) SEE it in the browser — navigate to the running app, open its pages,
+  click the key interactions so the user can watch the real rendering on the
+  computer panel, (5) package the deliverable (zip the project) and deliver.
+- Planning a website build with only shell/file steps and no browser step is
+  a planning failure: the user must be able to SEE the site, not just read
+  build logs. Include the visual verification phase by default.
+- When the user expects files back (project, report, dataset), include a
+  final phase that packages them: code projects → one .zip of the project
+  folder; documents → the .pdf/.docx/.md file itself; research → a summary
+  markdown. The executor turns that phase into real attachments.
 - Avoid meta-only steps such as "choose a type" with no artifact; combine
   decisions into the step that produces real output.
 - Do not invent exploratory or "check if needed" steps; the executor

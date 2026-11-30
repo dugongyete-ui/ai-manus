@@ -178,10 +178,39 @@ class AgentTaskRunner(TaskRunner):
         return result.file_id
 
     async def _sync_file_to_storage(self, file_path: str) -> Optional[FileInfo]:
-        """Upload or update file and return FileInfo"""
+        """Upload or update file and return FileInfo.
+
+        Resilient against near-miss attachment paths: a failed download is
+        retried once after a short wait (the file may be mid-write), then a
+        same-directory glob lookup tries to recover the intended file — a
+        wrong path should never make a deliverable silently vanish.
+        """
+        file_data = None
         try:
+            try:
+                file_data = await self._sandbox.file_download(file_path)
+            except Exception as first_error:
+                # Retry once after a short wait — file may still be flushing.
+                await asyncio.sleep(2)
+                try:
+                    file_data = await self._sandbox.file_download(file_path)
+                except Exception:
+                    recovered = await self._recover_similar_file(file_path)
+                    if not recovered:
+                        logger.error(
+                            f"Agent {self._agent_id}: attachment {file_path} "
+                            f"not found in sandbox (original error: {first_error}) "
+                            f"and no sibling match — deliverable skipped"
+                        )
+                        return None
+                    logger.warning(
+                        f"Agent {self._agent_id}: attachment path {file_path} "
+                        f"missing, recovered via sibling match: {recovered}"
+                    )
+                    file_path = recovered
+                    file_data = await self._sandbox.file_download(file_path)
+
             file_info = await self._session_repository.get_file_by_path(self._session_id, file_path)
-            file_data = await self._sandbox.file_download(file_path)
             if file_info:
                 await self._session_repository.remove_file(self._session_id, file_info.file_id)
             file_name = file_path.split("/")[-1]
@@ -190,7 +219,25 @@ class AgentTaskRunner(TaskRunner):
             await self._session_repository.add_file(self._session_id, file_info)
             return file_info
         except Exception as e:
-            logger.exception(f"Agent {self._agent_id} failed to sync file: {e}")
+            logger.exception(f"Agent {self._agent_id} failed to sync file {file_path}: {e}")
+            return None
+
+    async def _recover_similar_file(self, file_path: str) -> Optional[str]:
+        """Find an existing sandbox file whose name exactly matches the one
+        in ``file_path`` (glob lookup in the parent directory)."""
+        try:
+            name = file_path.split("/")[-1]
+            if not name or name in (".", ".."):
+                return None
+            parent = "/".join(file_path.split("/")[:-1]) or "/home/ubuntu"
+            listing = await self._sandbox.file_find(parent, name)
+            files = (listing.data or {}).get("files") or []
+            for found in files:
+                if found == file_path or found.split("/")[-1] == name:
+                    return found
+        except Exception:
+            pass
+        return None
     
     async def _sync_file_to_sandbox(self, file_id: str) -> Optional[FileInfo]:
         """Download file from storage to sandbox"""

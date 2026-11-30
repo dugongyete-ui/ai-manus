@@ -37,7 +37,14 @@ class PlanOutput(BaseModel):
         min_length=1,
         description="Working language inferred from the user's message, e.g. 'en', 'zh'",
     )
-    title: str = Field(min_length=1, description="Short non-empty title for this task")
+    title: str = Field(
+        min_length=1,
+        description=(
+            "Short meaningful title (3-6 words) naming the actual task, in the"
+            " user's language, e.g. 'Riset harga iPhone 2026' or 'Website kasir'"
+            " — NEVER generic placeholders like 'Task', 'Request', 'Helper'"
+        ),
+    )
     goal: str = Field(
         description="Overall goal of the plan; empty string if the task is infeasible"
     )
