@@ -286,9 +286,12 @@ class DockerSandbox(Sandbox):
         A dropped connection (InstaBox restart, network flap) marks the
         sandbox not-ready, re-establishes readiness once, then retries the
         request — so mid-task outages recover without failing the step.
+        ``path`` accepts either a plain path (``/api/v1/...``, prepended with
+        the base URL) or an absolute URL (used as-is).
         """
+        url = path if path.startswith(("http://", "https://")) else f"{self.base_url}{path}"
         try:
-            return await self.client.request(method, f"{self.base_url}{path}", **kwargs)
+            return await self.client.request(method, url, **kwargs)
         except httpx.TransportError as transport_error:
             self._ready = False
             logger.warning(
@@ -302,7 +305,7 @@ class DockerSandbox(Sandbox):
                 raise SandboxUnavailableError(
                     f"Sandbox at {self.base_url} is unreachable: {e}"
                 ) from transport_error
-            return await self.client.request(method, f"{self.base_url}{path}", **kwargs)
+            return await self.client.request(method, url, **kwargs)
 
     async def exec_command(self, session_id: str, exec_dir: str, command: str) -> ToolResult:
         response = await self._request(
