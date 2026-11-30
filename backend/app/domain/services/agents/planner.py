@@ -172,6 +172,11 @@ class PlannerAgent(BaseAgent):
         message_id = str(uuid.uuid4())
         result: List[LLMMessage] = []
         emitted = False
+        # Mirror BaseAgent.execute(): activate the output tool so
+        # get_tool_schemas() includes it and tool_choice pins to create_plan
+        # (without this the request goes out with empty tools + "required"
+        # and the API rejects it with 400).
+        self._output_tool = CREATE_PLAN_TOOL
         try:
             async for delta in self._llm.ask_stream(
                 context,
@@ -237,6 +242,8 @@ class PlannerAgent(BaseAgent):
                     message_id=message_id,
                 )
             raise
+        finally:
+            self._output_tool = None
 
     async def update_plan(self, plan: Plan, step: Step) -> AsyncGenerator[BaseEvent, None]:
         request = UPDATE_PLAN_PROMPT.format(plan=plan.dump_json(), step=step.model_dump_json())
