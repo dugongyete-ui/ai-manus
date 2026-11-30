@@ -332,6 +332,39 @@ sudo -n supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-back
 Frontend changes never need InstaBox — just rebuild dist on z.ai and restart
 `vite preview` (or let start.sh do it).
 
+Restore sandbox Chrome (CDP :8222) when browser screenshots break
+(verified 2026-11-30). Symptom: every browser tool completes with
+`content: null` and backend log repeats
+`failed to generate tool content: All connection attempts failed`
+(agent_task_runner._get_browser_screenshot → CDP 127.0.0.1:8222 dead;
+supervisord socket dead so `program:chrome` stays down). A stray AI-launched
+chromium (`--remote-debugging-port=9222`, user-data-dir=/tmp/chrome_fresh)
+may also linger on the display — kill it first, then relaunch per
+`supervisord.conf` `program:chrome`:
+```bash
+# via the exec API (§5 above):
+pkill -f chrome_fresh; sleep 1
+DISPLAY=:99 setsid nohup /usr/bin/chromium \
+  --user-data-dir=/data/manus-sandbox/chrome-profile --display=:99 \
+  --window-size=1280,1029 --start-maximized --no-sandbox \
+  --disable-dev-shm-usage --disable-setuid-sandbox \
+  --disable-accelerated-2d-canvas --disable-gpu \
+  --disable-features=WelcomeExperience,SigninPromo --no-first-run \
+  --no-default-browser-check --disable-infobars --test-type \
+  --disable-popup-blocking --disable-gpu-sandbox --no-xshm \
+  --new-window=false --disable-notifications --disable-extensions \
+  --disable-component-extensions-with-background-pages \
+  --disable-prompt-on-repost --disable-dialogs --disable-modal-dialogs \
+  --disable-web-security --disable-site-isolation-trials \
+  --remote-allow-origins=* --remote-debugging-address=0.0.0.0 \
+  --remote-debugging-port=8222 \
+  >> /data/manus-sandbox/logs/chrome-manual.log 2>&1 < /dev/null &
+# verify: curl -s -m 5 http://127.0.0.1:8222/json/version  → "Browser": "Chrome/..."
+```
+Xvfb :99 / x11vnc / websockify / sandbox :8080 usually survive and do NOT
+need restarting. After CDP returns, new browser tool events carry
+`content.screenshot` again (Computer panel replay shows the PNG).
+
 ---
 
 ## 6. PERSISTENCE MODEL (what survives what)
