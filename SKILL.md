@@ -303,11 +303,20 @@ Layout on InstaBox (all under persistent `/data`):
 - User-level supervisord manages: xvfb(:99), chromium(CDP :8222), sandbox(:8080),
   backend(:9222), VNC(:6901), redis.
 
-Restart backend on InstaBox:
+Restart backend on InstaBox (verified 2026-11-30; the manus user-level
+supervisord socket is DEAD on the machine — `supervisorctl` refuses
+connection, so restart manually; services keep running via nohup):
 ```bash
-# via the exec API:
-supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-backend
-# or: kill the uvicorn :9222 process — supervisord auto-restarts it (autorestart=true)
+# 1. upload changed files via the file API (POST /api/v1/file/write
+#    {"file": abs_path, "content": text}) — per-file is safest;
+# 2. clear bytecode + restart via the exec API:
+find /data/manus-backend/app -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null
+kill $(pgrep -f 'uvicorn app.main:app --host 0.0.0.0 --port 9222')
+sleep 3
+cd /data/manus-backend && PYTHONPATH=/data/manus-backend PYTHONUNBUFFERED=1 \
+  setsid nohup /data/manus-backend/.venv/bin/python -m uvicorn app.main:app \
+  --host 0.0.0.0 --port 9222 >> /data/manus-backend/logs/backend.log 2>&1 < /dev/null &
+# 3. verify: https://9222-...instabox.tech/docs -> 200
 ```
 Sync code to InstaBox backend after code changes (backend there is NOT a git repo):
 ```bash
