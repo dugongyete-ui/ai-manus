@@ -1,9 +1,11 @@
 from typing import AsyncGenerator, Optional
 import logging
+import uuid
 from app.domain.models.plan import Plan, Step
-from app.domain.models.message import Message
+from app.domain.models.message import Message, LLMMessage
 from app.domain.models.agent_output import PlanOutput, PlanUpdateOutput
 from app.domain.services.agents.base import BaseAgent, StructuredOutputEvent
+from app.domain.services.agents.plan_stream import PlanArgsScanner
 from app.domain.services.prompts.system import build_system_prompt
 from app.domain.services.prompts.planner import (
     CREATE_PLAN_PROMPT,
@@ -12,6 +14,8 @@ from app.domain.services.prompts.planner import (
 )
 from app.domain.models.event import (
     BaseEvent,
+    MessageDeltaEvent,
+    MessageEvent,
     PlanEvent,
     PlanStatus,
     ToolEvent,
@@ -23,6 +27,9 @@ from app.domain.repositories.agent_repository import AgentRepository
 from typing import List
 
 logger = logging.getLogger(__name__)
+
+class _PlanStreamError(Exception):
+    """Raised when the streaming planner path cannot deliver a valid plan."""
 
 _PLANNER_REDIRECT_MESSAGE = (
     "You are in the PLANNING phase and cannot execute tools. Do the work "
@@ -76,6 +83,9 @@ class PlannerAgent(BaseAgent):
         # Kept as a reference so the overview is rendered lazily, after
         # runtime-discovered tools (e.g. MCP) have been initialized.
         self._capability_toolkits = capability_toolkits
+        # Streaming state for the current create_plan call (see below).
+        self.stream_message_id: Optional[str] = None
+        self.stream_message_delivered: bool = False
 
     def build_system_prompt(self) -> str:
         return build_system_prompt(
@@ -113,6 +123,20 @@ class PlannerAgent(BaseAgent):
             message=message.message,
             attachments="\n".join(message.attachments)
         )
+        self.stream_message_id = None
+        self.stream_message_delivered = False
+        # Fast path: stream the create_plan tool-call args as they generate
+        # and forward the (first-schema-field) ``message`` text to the user
+        # per chunk. Falls back to the blocking path on any failure.
+        try:
+            async for event in self._create_plan_streaming(request):
+                yield event
+            return
+        except Exception:
+            logger.warning(
+                "Streaming create_plan failed; falling back to blocking planner",
+                exc_info=True,
+            )
         async for event in self.execute(request, output_tool=CREATE_PLAN_TOOL):
             if isinstance(event, StructuredOutputEvent):
                 output: PlanOutput = event.output
@@ -126,6 +150,93 @@ class PlannerAgent(BaseAgent):
                 continue
             else:
                 yield event
+
+    async def _create_plan_streaming(
+        self,
+        request: str,
+    ) -> AsyncGenerator[BaseEvent, None]:
+        """Streaming variant of create_plan via native tool-call args deltas.
+
+        Memory is only mutated after the plan validates, so a mid-stream
+        failure leaves state untouched for the blocking fallback.
+        """
+        await self._ensure_memory()
+        user_msg = LLMMessage.user(request)
+        context = list(self.memory.get_messages()) + [user_msg]
+        if self.memory.estimate_tokens() > self.max_context_tokens:
+            self.memory.compact(max_tokens=self.max_context_tokens)
+            await self._repository.save_memory(self._agent_id, self.name, self.memory)
+            context = list(self.memory.get_messages()) + [user_msg]
+
+        scanner = PlanArgsScanner()
+        message_id = str(uuid.uuid4())
+        result: List[LLMMessage] = []
+        emitted = False
+        try:
+            async for delta in self._llm.ask_stream(
+                context,
+                tools=self.get_tool_schemas(),
+                tool_choice=self._effective_tool_choice(),
+                result_out=result,
+            ):
+                msg_delta, _steps = scanner.feed(delta)
+                if msg_delta:
+                    emitted = True
+                    self.stream_message_id = message_id
+                    yield MessageDeltaEvent(
+                        role="assistant",
+                        delta=msg_delta,
+                        message_id=message_id,
+                    )
+            tail = scanner.finish()
+            if tail:
+                emitted = True
+                self.stream_message_id = message_id
+                yield MessageDeltaEvent(
+                    role="assistant",
+                    delta=tail,
+                    message_id=message_id,
+                )
+
+            final = result[0] if result else None
+            if final is None or not final.tool_calls:
+                raise _PlanStreamError("planner streamed no tool call")
+            args = next(
+                (
+                    tc.args
+                    for tc in final.tool_calls
+                    if tc.name == CREATE_PLAN_TOOL.name
+                ),
+                None,
+            )
+            if args is None:
+                raise _PlanStreamError(
+                    f"planner called {final.tool_calls[0].name} instead of create_plan"
+                )
+            output = CREATE_PLAN_TOOL.validate(args)
+            plan = Plan.model_validate(output.model_dump())
+
+            # Keep memory identical to the blocking path (user turn + assistant
+            # tool call), persisted only after the plan validates.
+            self.memory.add_messages([user_msg, final])
+            await self._repository.save_memory(self._agent_id, self.name, self.memory)
+
+            self.stream_message_id = message_id
+            logger.info(f"Planner streamed plan: {output.title}")
+            yield PlanEvent(status=PlanStatus.CREATED, plan=plan)
+        except Exception:
+            if emitted:
+                # Close the live bubble with what streamed so far; the flow
+                # still emits the authoritative plan.message afterwards with
+                # the same message_id, so the client replaces it in place.
+                self.stream_message_delivered = True
+                self.stream_message_id = message_id
+                yield MessageEvent(
+                    role="assistant",
+                    message=scanner.message_so_far,
+                    message_id=message_id,
+                )
+            raise
 
     async def update_plan(self, plan: Plan, step: Step) -> AsyncGenerator[BaseEvent, None]:
         request = UPDATE_PLAN_PROMPT.format(plan=plan.dump_json(), step=step.model_dump_json())

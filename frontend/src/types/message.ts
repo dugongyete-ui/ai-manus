@@ -24,6 +24,10 @@ export interface MessageContent extends BaseContent {
     confirm_label?: string;
     cancel_label?: string;
   } | null;
+  /** Groups the live bubble with its message_delta chunks / final message. */
+  message_id?: string | null;
+  /** True while message_delta chunks are still streaming into the bubble. */
+  streaming?: boolean;
 }
 
 export interface ToolContent extends BaseContent {

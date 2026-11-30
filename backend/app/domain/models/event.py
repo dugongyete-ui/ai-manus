@@ -111,6 +111,22 @@ class MessageEvent(BaseEvent):
     # Structured UI hints (e.g. agent-mode confirmation buttons). Persisted
     # with the event via model_dump(); optional so history stays compatible.
     metadata: Optional[dict] = None
+    # Groups the final message with the transient message_delta chunks that
+    # streamed it, so the client can replace the live bubble in place.
+    message_id: Optional[str] = None
+
+class MessageDeltaEvent(BaseEvent):
+    """Streaming message chunk (assistant). Stream-only: never persisted.
+
+    Emitted while the LLM reply (chat mode) or the planner's ``message``
+    field (agent mode, extracted incrementally from create_plan tool-call
+    args) generates. The final :class:`MessageEvent` carrying the same
+    ``message_id`` replaces the live bubble on the client.
+    """
+    type: Literal["message_delta"] = "message_delta"
+    role: Literal["assistant"] = "assistant"
+    delta: str
+    message_id: str
 
 class DoneEvent(BaseEvent):
     """Done event"""
@@ -148,6 +164,7 @@ AgentEvent = Union[
     ToolEvent,
     StepEvent,
     MessageEvent,
+    MessageDeltaEvent,
     DoneEvent,
     TitleEvent,
     WaitEvent,

@@ -5,8 +5,8 @@ export type AgentStatus = 'pending' | 'running' | 'waiting' | 'completed' | 'err
 
 /** Chat / session agent event over WebSocket (and history REST payloads). */
 export type AgentEvent = {
-  event: 'tool' | 'step' | 'message' | 'error' | 'done' | 'title' | 'wait' | 'plan' | 'attachments' | 'status_update' | 'terminal_update' | 'file_update';
-  data: ToolEventData | StepEventData | MessageEventData | ErrorEventData | DoneEventData | TitleEventData | WaitEventData | PlanEventData | StatusUpdateEventData | TerminalUpdateEventData | FileUpdateEventData;
+  event: 'tool' | 'step' | 'message' | 'message_delta' | 'error' | 'done' | 'title' | 'wait' | 'plan' | 'attachments' | 'status_update' | 'terminal_update' | 'file_update';
+  data: ToolEventData | StepEventData | MessageEventData | MessageDeltaEventData | ErrorEventData | DoneEventData | TitleEventData | WaitEventData | PlanEventData | StatusUpdateEventData | TerminalUpdateEventData | FileUpdateEventData;
 }
 
 export interface BaseEventData {
@@ -65,6 +65,15 @@ export interface MessageEventData extends BaseEventData {
     confirm_label?: string;
     cancel_label?: string;
   } | null;
+  /** Groups the final message with its streamed message_delta chunks. */
+  message_id?: string | null;
+}
+
+/** Live assistant streaming chunk — appended into the matching live bubble. */
+export interface MessageDeltaEventData extends BaseEventData {
+  role: "assistant";
+  delta: string;
+  message_id: string;
 }
 
 export interface ErrorEventData extends BaseEventData {

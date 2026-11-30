@@ -55,6 +55,10 @@
     <div
       class="limited-markdown-content w-full text-[var(--text-primary)] u-break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 prose prose-sm sm:prose-base dark:prose-invert max-w-none p-0 m-0 [&_pre:not(.shiki)]:!bg-[var(--fill-tsp-white-light)] [&_pre:not(.shiki)]:text-[var(--text-primary)]"
       v-html="renderMarkdown(messageContent.content)"></div>
+    <!-- Live streaming cursor while message_delta chunks are arriving -->
+    <div
+      v-if="isStreaming"
+      class="inline-block h-[14px] w-[7px] rounded-[2px] bg-[var(--text-primary)] opacity-70 animate-pulse align-middle -mt-[2px] streaming-caret" />
     <!-- Chat→Agent mode confirmation buttons -->
     <div v-if="agentModeRequest" class="flex flex-wrap items-center gap-2 pt-1">
       <button
@@ -329,6 +333,7 @@ const liveStepToolId = computed(() => {
 const isLiveStepTool = (id: string) => liveStepToolId.value === id;
 
 const messageContent = computed(() => props.message.content as MessageContent);
+const isStreaming = computed(() => !!(messageContent.value as MessageContent).streaming);
 const toolContent = computed(() => props.message.content as ToolContent);
 const attachmentsContent = computed(() => props.message.content as AttachmentsContent);
 

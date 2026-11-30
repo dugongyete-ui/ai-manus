@@ -10,6 +10,7 @@ import {
   StepEventData,
   ToolEventData,
   MessageEventData,
+  MessageDeltaEventData,
   ErrorEventData,
   TitleEventData,
   PlanEventData,
@@ -44,7 +45,62 @@ export function useAgentEvents(state: AgentEventState, options: AgentEventOption
     return messages.value.filter(message => message.type === 'step').pop()?.content as StepContent;
   };
 
+  const findStreamingBubble = (messageId: string): Message | undefined => {
+    for (let i = messages.value.length - 1; i >= 0; i--) {
+      const message = messages.value[i];
+      if (message.type !== 'assistant') continue;
+      const content = message.content as MessageContent;
+      if (content.message_id === messageId) return message;
+    }
+    return undefined;
+  };
+
+  const handleMessageDelta = (deltaData: MessageDeltaEventData) => {
+    if (deltaData.role !== 'assistant' || !deltaData.message_id) return;
+    const existing = findStreamingBubble(deltaData.message_id);
+    if (existing) {
+      const content = existing.content as MessageContent;
+      content.content = (content.content || '') + deltaData.delta;
+      content.streaming = true;
+      return;
+    }
+    messages.value.push({
+      type: 'assistant',
+      content: {
+        content: deltaData.delta,
+        message_id: deltaData.message_id,
+        streaming: true,
+        timestamp: deltaData.timestamp,
+      } as MessageContent,
+    });
+  };
+
   const handleMessageEvent = (messageData: MessageEventData) => {
+    // A final assistant message with a message_id finalizes the live bubble
+    // created by message_delta chunks (replace in place, no duplicate).
+    if (messageData.role === 'assistant' && messageData.message_id) {
+      const existing = findStreamingBubble(messageData.message_id);
+      if (existing) {
+        const content = existing.content as MessageContent;
+        content.content = messageData.content ?? content.content;
+        content.streaming = false;
+        if (messageData.metadata !== undefined) content.metadata = messageData.metadata;
+        if (messageData.required_skills !== undefined) {
+          content.required_skills = messageData.required_skills;
+        }
+        // Attachments still get their own card below via the shared path.
+        if (messageData.attachments && messageData.attachments.length > 0) {
+          messages.value.push({
+            type: 'attachments',
+            content: {
+              ...messageData
+            } as AttachmentsContent,
+          });
+        }
+        return;
+      }
+    }
+
     // Skip blank assistant bubbles (e.g. empty create_plan.message from LLM)
     const text = (messageData.content ?? '').trim();
     if (messageData.role === 'assistant' && !text) {
@@ -218,6 +274,8 @@ export function useAgentEvents(state: AgentEventState, options: AgentEventOption
     }
     if (event.event === 'message') {
       handleMessageEvent(event.data as MessageEventData);
+    } else if (event.event === 'message_delta') {
+      handleMessageDelta(event.data as MessageDeltaEventData);
     } else if (event.event === 'tool') {
       handleToolEvent(event.data as ToolEventData);
     } else if (event.event === 'step') {

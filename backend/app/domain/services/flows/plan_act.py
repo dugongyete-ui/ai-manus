@@ -293,6 +293,10 @@ class PlanActFlow(BaseFlow):
                             yield MessageEvent(
                                 role="assistant",
                                 message=self.plan.message,
+                                # Same id as the streamed message_delta chunks
+                                # (planner streaming) — client replaces the
+                                # live bubble in place instead of duplicating.
+                                message_id=self.planner.stream_message_id,
                             )
                     yield event
 

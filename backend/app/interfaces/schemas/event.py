@@ -64,6 +64,8 @@ class MessageEventData(BaseEventData):
     required_skills: Optional[List[dict]] = None
     # Structured UI hints (e.g. agent-mode confirmation buttons).
     metadata: Optional[Dict[str, Any]] = None
+    # Groups the final message with its streamed message_delta chunks.
+    message_id: Optional[str] = None
 
 class MessageStreamEvent(BaseStreamEvent):
     event: Literal["message"] = "message"
@@ -79,8 +81,14 @@ class MessageStreamEvent(BaseStreamEvent):
                 attachments=[await FileInfoResponse.from_domain(attachment) for attachment in event.attachments] if event.attachments else None,
                 required_skills=event.required_skills or None,
                 metadata=event.metadata or None,
+                message_id=event.message_id or None,
             )
         )
+
+class MessageDeltaStreamEvent(BaseStreamEvent):
+    """Live assistant chunk — pass-through; fields live in CommonEventData."""
+    event: Literal["message_delta"] = "message_delta"
+    data: CommonEventData
 
 class ToolEventData(BaseEventData):
     tool_call_id: str
@@ -224,6 +232,7 @@ class CommonStreamEvent(BaseStreamEvent):
 AgentStreamEvent = Union[
     PlanStreamEvent,
     MessageStreamEvent,
+    MessageDeltaStreamEvent,
     TitleStreamEvent,
     ToolStreamEvent,
     StepStreamEvent,
@@ -240,6 +249,7 @@ AgentStreamEvent = Union[
 _EVENT_TYPE_TO_STREAM_CLASS: Dict[str, Type[BaseStreamEvent]] = {
     "plan": PlanStreamEvent,
     "message": MessageStreamEvent,
+    "message_delta": MessageDeltaStreamEvent,
     "title": TitleStreamEvent,
     "tool": ToolStreamEvent,
     "step": StepStreamEvent,

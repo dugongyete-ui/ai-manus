@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import uuid
 import debugpy
 from pydantic import TypeAdapter
 from app.domain.models.message import Message, RequiredSkill, LLMMessage, Role
@@ -12,6 +13,7 @@ from app.domain.models.event import (
     ErrorEvent,
     TitleEvent,
     MessageEvent,
+    MessageDeltaEvent,
     DoneEvent,
     ToolEvent,
     WaitEvent,
@@ -158,8 +160,9 @@ class AgentTaskRunner(TaskRunner):
     async def _put_and_add_event(self, task: Task, event: AgentEvent) -> None:
         event_id = await task.output_stream.put(event.model_dump_json())
         event.id = event_id
-        # Live computer-panel updates — stream only (avoid bloating session.events)
-        if isinstance(event, (TerminalUpdateEvent, FileUpdateEvent)):
+        # Live computer-panel / streaming updates — stream only (avoid
+        # bloating session.events and duplicating content on reload).
+        if isinstance(event, (TerminalUpdateEvent, FileUpdateEvent, MessageDeltaEvent)):
             return
         await self._session_repository.add_event(self._session_id, event)
     
@@ -579,13 +582,79 @@ class AgentTaskRunner(TaskRunner):
                 role = Role.USER if ev.role == "user" else Role.ASSISTANT
                 history.append(LLMMessage(role=role, content=ev.message))
 
-        reply = await self._llm.ask(history)
-        content = (reply.content or "").strip() or "(No response)"
-
         if session and not session.title:
             title = message.message.strip().replace("\n", " ")[:50]
             if title:
                 yield TitleEvent(title=title)
+
+        # Stream the reply chunk-by-chunk (message_delta events) so the first
+        # tokens land within the model's first-token latency instead of after
+        # the full generation. The agent-mode gate JSON ({...} — bare or in a
+        # ```json fence) is held back from the stream and replaced by the
+        # confirmation card; ordinary fenced code replies stream normally.
+        message_id = str(uuid.uuid4())
+        result: List[LLMMessage] = []
+        acc = ""
+        emitted_len = 0
+        streamed = False
+        hold_gate = False
+        hold_kind = ""  # "brace" | "fence"
+
+        content = None
+        try:
+            async for delta in self._llm.ask_stream(history, result_out=result):
+                acc += delta
+                if hold_gate:
+                    if hold_kind == "fence":
+                        # Once the first fence line is known we can tell a
+                        # gate attempt (``` / ```json followed by {) apart
+                        # from an ordinary code answer.
+                        stripped = acc.lstrip()
+                        lines = stripped.split("\n", 1)
+                        if len(lines) == 2:
+                            info = lines[0].strip().lower()
+                            rest = lines[1].lstrip()
+                            if info in ("```", "```json") and rest.startswith("{"):
+                                pass  # gate JSON inside fence — keep holding
+                            else:
+                                hold_gate = False
+                                chunk = acc[emitted_len:]
+                                emitted_len = len(acc)
+                                if chunk:
+                                    streamed = True
+                                    yield MessageDeltaEvent(
+                                        role="assistant",
+                                        delta=chunk,
+                                        message_id=message_id,
+                                    )
+                    continue
+                stripped = acc.lstrip()
+                if not streamed and stripped.startswith("{"):
+                    hold_gate = True
+                    hold_kind = "brace"
+                    continue
+                if not streamed and stripped.startswith("```"):
+                    hold_gate = True
+                    hold_kind = "fence"
+                    continue
+                if len(acc) > emitted_len:
+                    chunk = acc[emitted_len:]
+                    emitted_len = len(acc)
+                    streamed = True
+                    yield MessageDeltaEvent(
+                        role="assistant",
+                        delta=chunk,
+                        message_id=message_id,
+                    )
+            content = (result[0].content if result else acc) or ""
+            content = content.strip() or "(No response)"
+        except Exception:
+            logger.warning(
+                f"Agent {self._agent_id} chat streaming failed; using blocking ask",
+                exc_info=True,
+            )
+            reply = await self._llm.ask(history)
+            content = (reply.content or "").strip() or "(No response)"
 
         # Agent-mode gate: the chat LLM may request escalation for tool work.
         gate = _parse_agent_mode_request(content)
@@ -612,7 +681,16 @@ class AgentTaskRunner(TaskRunner):
             )
             return
 
-        yield MessageEvent(role="assistant", message=content)
+        # Flush a gate-held / fully-buffered reply that turned out to be a
+        # normal message, then deliver the authoritative full message (same
+        # message_id as the deltas so the client replaces the live bubble).
+        if not streamed and content and content != "(No response)":
+            yield MessageDeltaEvent(
+                role="assistant",
+                delta=content,
+                message_id=message_id,
+            )
+        yield MessageEvent(role="assistant", message=content, message_id=message_id)
         yield DoneEvent()
         logger.info(f"Agent {self._agent_id} completed chat-mode reply")
 

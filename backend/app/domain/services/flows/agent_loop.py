@@ -160,7 +160,10 @@ class AgentLoopFlow(BaseFlow):
                         self.agent._title_emitted = True
                         yield TitleEvent(title=self.plan.title)
                     if self.plan.message and self.plan.message.strip():
-                        yield MessageEvent(message=self.plan.message.strip())
+                        yield MessageEvent(
+                            message=self.plan.message.strip(),
+                            message_id=getattr(self.planner, "stream_message_id", None),
+                        )
                     # Chat timeline (official-style): step rows come from StepEvents,
                     # not from PlanEvent alone (PlanEvent feeds Computer PlanPanel).
                     for step_event in step_started_events(self.plan):
