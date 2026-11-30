@@ -284,6 +284,25 @@ then start preview via `scripts/daemon_start.py`. `start.sh` step [1/5] does
 this automatically now (plus a post-start guard that re-launches preview if
 `id="app"` is missing from the response).
 
+### 4.12 Agent mode behavior (hit 2026-11-30, do not "fix" backwards)
+Verified end-to-end on prod: greetings/questions in AGENT mode → planner
+returns 0 steps → single direct reply (~9s, 1 LLM call, no tools). Work
+requests → plan → tools → verified delivery. Key mechanics (commit
+`7577709` + `85b19bc`):
+- `ExecutionAgent` must NOT reject `complete_step` for "no work tools" —
+  that gate caused fake `echo` commands just to demonstrate tools.
+- `PlanActFlow` skips the summarize LLM when a single successful step used
+  no work tools (step result IS the final answer).
+- Sandbox prewarm (`ensure_sandbox` + MCP + skill sync) runs in BACKGROUND
+  from `AgentTaskRunner._start_prewarm()`; the flow awaits readiness only
+  before executing work steps. InstaBox down → friendly "reconnecting"
+  message + ~90s retry budget → graceful turn end, auto-retry next message.
+- `DockerSandbox._request` reconnects once on transport errors; it accepts
+  full URLs OR plain paths (call sites pass full URLs — double-prefix was
+  `InvalidURL: Invalid port '8080http:'`).
+- Skill sync is fingerprint-cached per user (`_sync_fingerprints`); expect
+  "Synced N skill package(s)" only when the skill set actually changed.
+
 ---
 
 ## 5. INSTABOX OPERATIONS (backend & sandbox machine)
