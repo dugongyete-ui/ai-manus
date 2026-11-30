@@ -31,6 +31,15 @@ fi
 
 VITE_API_URL="$BACKEND_PUBLIC" bun run build
 
+# Deploy from the REPO ROOT: the dzeck-ai Vercel project has Root Directory
+# "frontend", so uploading the repo root lets Vercel find it. Deploying from
+# inside frontend/ targets the wrong project ("frontend") and fails.
+cd "$(dirname "$0")/.."
+mkdir -p .vercel
+cat > .vercel/project.json <<'VJSON'
+{"projectId":"prj_GNTxqpEUyXsrWZibtQuAdwnJQs24","orgId":"team_xjtCf8k0M6fEGpsR6L3jRASc","projectName":"dzeck-ai"}
+VJSON
+
 echo "==> Deploying to Vercel (VITE_API_URL=${VITE_API_URL:-$BACKEND_PUBLIC})"
 if [ -n "${VERCEL_TOKEN:-}" ]; then
   if [ "${1:-}" = "--prod" ]; then
