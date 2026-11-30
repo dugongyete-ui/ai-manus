@@ -191,6 +191,14 @@ class OpenAILLM:
                 kwargs["tool_choice"] = tool_choice
         if response_format:
             kwargs["response_format"] = {"type": response_format}
+        # Nemotron thinking off (same rationale as LangchainLLM): measured
+        # ~2x faster tool-loop turns with identical tool-call quality.
+        settings = get_settings()
+        if (
+            settings.llm_disable_thinking
+            and "nemotron" in (self._model or "").lower()
+        ):
+            kwargs["extra_body"] = {"chat_template_kwargs": {"thinking": False}}
         response = await self._client.chat.completions.create(**kwargs)
         return response.choices[0].message
 

@@ -55,17 +55,6 @@
               </button>
             </div>
           </Teleport>
-          <div class="flex items-center gap-2">
-            <a v-if="showGithubButton"
-               :href="githubRepositoryUrl"
-               target="_blank"
-               rel="noopener noreferrer"
-               class="clickable hidden sm:flex h-8 items-center justify-center gap-1 rounded-[8px] border border-[var(--border-main)] ps-2 pe-3 text-[14px] font-medium leading-[20px] tracking-[-0.15px] text-[var(--text-primary)] hover:bg-[var(--fill-tsp-white-main)]"
-               title="Visit GitHub Repository">
-              <Github :size="16" />
-              GitHub
-            </a>
-          </div>
         </div>
       </div>
       <div class="max-md:px-[16px] mx-auto w-full max-w-full sm:max-w-[768px] sm:min-w-[360px] mt-[20vh] mb-auto">
@@ -122,7 +111,7 @@ import ChatBox from '../components/ChatBox.vue';
 import { createSession, updateSessionTaskMode } from '../api/agent';
 import { showErrorToast } from '../utils/toast';
 import {
-  Github, Presentation, Globe, Palette, Gamepad2,
+  Presentation, Globe, Palette, Gamepad2,
   Telescope, ChartColumn, Image, FileText, ChevronDown, Check, PanelLeft,
 } from 'lucide-vue-next';
 import type { Component } from 'vue';
@@ -131,7 +120,6 @@ import { useFilePreviewer } from '../composables/useFilePreviewer';
 import { useAuth } from '../composables/useAuth';
 import { useSessionSidebar } from '../composables/useSessionSidebar';
 import { consumePendingHomeDraft, pendingHomeDraft } from '../composables/usePendingHomeMessage';
-import { getCachedClientConfig } from '../api/config';
 
 const { t } = useI18n();
 const router = useRouter();
@@ -142,8 +130,6 @@ const attachments = ref<FileInfo[]>([]);
 const chatBoxRef = ref<InstanceType<typeof ChatBox> | null>(null);
 const { hideFilePreviewer } = useFilePreviewer();
 const { currentUser } = useAuth();
-const showGithubButton = ref(false);
-const githubRepositoryUrl = ref('https://github.com/simpleyyt/ai-manus');
 
 const taskMode = ref<'agent' | 'chat'>('agent');
 const showModeMenu = ref(false);
@@ -232,11 +218,6 @@ onMounted(async () => {
   await applyPendingHomeDraft();
   document.addEventListener('mousedown', handleModeMenuOutside);
   window.addEventListener('scroll', handleModeMenuScroll, true);
-  const clientConfig = await getCachedClientConfig();
-  if (clientConfig) {
-    showGithubButton.value = clientConfig.show_github_button;
-    githubRepositoryUrl.value = clientConfig.github_repository_url;
-  }
 });
 
 onUnmounted(() => {

@@ -14,6 +14,7 @@ from app.domain.models.event import (
     BaseEvent,
     PlanEvent,
     PlanStatus,
+    ToolEvent,
 )
 from app.domain.external.llm import LLM
 from app.domain.services.tools.base import BaseToolkit, OutputTool, Tool, describe_toolkits
@@ -53,6 +54,11 @@ class PlannerAgent(BaseAgent):
 
     name: str = "planner"
     tool_choice: Optional[str] = "required"
+    # Pin every planning call to the active output tool (create_plan /
+    # update_plan). With plain "required" the model sometimes spends a full
+    # LLM round trip hallucinating an executor call (shell_exec etc.) before
+    # submitting the plan — wasted latency plus phantom tool events in the UI.
+    force_output_tool_choice: bool = True
 
     def __init__(
         self,
@@ -113,6 +119,11 @@ class PlannerAgent(BaseAgent):
                 logger.info(f"Planner created plan: {output.title}")
                 plan = Plan.model_validate(output.model_dump())
                 yield PlanEvent(status=PlanStatus.CREATED, plan=plan)
+            elif isinstance(event, ToolEvent):
+                # Planning never executes tools. Hallucinated executor calls
+                # (redirected to a corrective stub) must not reach the user's
+                # timeline as phantom tool runs.
+                continue
             else:
                 yield event
 
@@ -145,5 +156,8 @@ class PlannerAgent(BaseAgent):
                     plan.steps.extend(new_steps)
 
                 yield PlanEvent(status=PlanStatus.UPDATED, plan=plan)
+            elif isinstance(event, ToolEvent):
+                # Same as create_plan: never surface planning-phase tool noise.
+                continue
             else:
                 yield event

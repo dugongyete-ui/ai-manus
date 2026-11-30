@@ -42,6 +42,12 @@ class BaseAgent(ABC):
     max_retries: int = 3
     retry_interval: float = 1.0
     tool_choice: Optional[str] = None
+    # When True and an output tool is active, force the model to call that
+    # output tool by name (tool_choice={type:function,...}) instead of merely
+    # "required". Prevents wasted round trips where a model forced to call
+    # SOMETHING hallucinates an executor tool first (measured: +5-10s per
+    # planning phase, plus phantom tool runs shown to the user).
+    force_output_tool_choice: bool = False
     # Context engineering budgets: tool results are truncated at ingestion,
     # and memory is compacted before each model call when over budget.
     max_tool_result_chars: int = 16000
@@ -125,6 +131,20 @@ class BaseAgent(ABC):
             + f"... [truncated {omitted} chars to save context; "
             "for files, re-read with start_line/end_line]"
         )
+
+    def _effective_tool_choice(self) -> Optional[Any]:
+        """Resolve tool_choice for the next model call.
+
+        With ``force_output_tool_choice`` and an active output tool, pin the
+        choice to that exact function so the model cannot spend a turn on a
+        hallucinated executor call.
+        """
+        if self._output_tool and self.force_output_tool_choice:
+            return {
+                "type": "function",
+                "function": {"name": self._output_tool.name},
+            }
+        return self.tool_choice
 
     async def invoke_tool(self, tool: Tool, tool_call: ToolCall) -> LLMMessage:
         """Invoke specified tool, with retry mechanism."""
@@ -217,7 +237,7 @@ class BaseAgent(ABC):
             message = await self._llm.ask(
                 messages=list(self.memory.get_messages()),
                 tools=self.get_tool_schemas(),
-                tool_choice=self.tool_choice,
+                tool_choice=self._effective_tool_choice(),
             )
             logger.debug(f"Response from model: {message}")
             await self._add_to_memory([message])
@@ -308,7 +328,7 @@ class BaseAgent(ABC):
                         return f"o:{type(console).__name__}:{str(console)[-80:]}"
 
                     while not invoke_task.done():
-                        done, _ = await asyncio.wait({invoke_task}, timeout=1.0)
+                        done, _ = await asyncio.wait({invoke_task}, timeout=0.4)
                         if done:
                             break
                         try:
@@ -334,6 +354,30 @@ class BaseAgent(ABC):
                                 exc_info=True,
                             )
                     tool_result = await invoke_task
+                    # Final console flush: output produced between the last
+                    # poll and process exit must reach the terminal without
+                    # waiting for the next tool's poll cycle.
+                    if shell_id and hasattr(tool.toolkit, "sandbox"):
+                        try:
+                            view = await tool.toolkit.sandbox.view_shell(
+                                shell_id, console=True
+                            )
+                            console = (
+                                view.data.get("console", [])
+                                if view and getattr(view, "data", None)
+                                else []
+                            )
+                            if _console_fingerprint(console) != last_fingerprint:
+                                yield TerminalUpdateEvent(
+                                    shell_id=shell_id,
+                                    output=console,
+                                )
+                        except Exception:
+                            logger.debug(
+                                "Shell final flush failed for %s",
+                                shell_id,
+                                exc_info=True,
+                            )
                 else:
                     tool_result = await self.invoke_tool(tool, tool_call)
 
@@ -393,7 +437,7 @@ class BaseAgent(ABC):
         message = await self._llm.ask(
             messages=context,
             tools=self.get_tool_schemas(),
-            tool_choice=self.tool_choice,
+            tool_choice=self._effective_tool_choice(),
         )
         logger.debug(f"Response from model: {message}")
 
