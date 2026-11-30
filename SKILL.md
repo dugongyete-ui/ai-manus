@@ -378,17 +378,51 @@ cd /data/manus-backend && PYTHONPATH=/data/manus-backend PYTHONUNBUFFERED=1 \
 ```
 Sync code to InstaBox backend after code changes (backend there is NOT a git repo):
 ```bash
-# 1. commit+push z.ai changes to the fork first, then on InstaBox (via exec API):
-curl -sfL -o /data/repo-zai.tar.gz https://github.com/dugongyete-ui/ai-manus/archive/refs/heads/zai-deploy.tar.gz
+# 1. commit+push z.ai changes to the fork first, then on InstaBox (via exec API).
+#    ALWAYS cache-bust the tarball URL: GitHub's archive CDN serves a STALE
+#    branch snapshot right after a push (cost a silent rollback 2026-11-30).
+#    Verify the fetched code actually contains your change before swapping!
+curl -sfL -o /data/repo-zai.tar.gz "https://github.com/dugongyete-ui/ai-manus/archive/refs/heads/zai-deploy.tar.gz?cb=$(date +%s)"
 rm -rf /data/_newapp && mkdir -p /data/_newapp
 tar xzf /data/repo-zai.tar.gz -C /data/_newapp --strip-components=1 ai-manus-zai-deploy/backend/app
-cd /data/manus-backend && mv app /tmp/app_backup_$(date +%s) && mv /data/_newapp/backend/app ./app
+# sanity: grep for a symbol you just added, e.g.:
+grep -c ask_stream /data/_newapp/backend/app/infrastructure/external/llm/langchain_llm.py
+cd /data/manus-backend && cp -a app /tmp/app_backup_$(date +%s) && rm -rf app && mv /data/_newapp/backend/app ./app
 find ./app -name __pycache__ -type d -exec rm -rf {} + 2>/dev/null
-sudo -n supervisorctl -c /data/manus-sandbox/supervisord.conf restart manus-backend
+# supervisor socket is DEAD — restart uvicorn manually:
+kill $(pgrep -f 'uvicorn app.main:app --host 0.0.0.0 --port 9222') 2>/dev/null; sleep 3
+cd /data/manus-backend && PYTHONPATH=/data/manus-backend PYTHONUNBUFFERED=1 \
+  setsid nohup /data/manus-backend/.venv/bin/python -m uvicorn app.main:app \
+  --host 0.0.0.0 --port 9222 >> /data/manus-backend/logs/backend.log 2>&1 < /dev/null &
 # 2. verify: https://9222-...instabox.tech/docs -> 200
 ```
 Frontend changes never need InstaBox — just rebuild dist on z.ai and restart
-`vite preview` (or let start.sh do it).
+`vite preview` (or let start.sh do it). Launch preview with
+`setsid nohup bun run preview ... &` from a subshell — a plain `&` dies with
+the shell session.
+
+## 5b. STREAMING FIRST RESPONSE (2026-11-30)
+
+Both modes stream the first reply per chunk via `message_delta` events
+(stream-only — never persisted to session.events):
+- **Chat mode** (`agent_task_runner._run_chat`): `LangchainLLM.ask_stream`
+  streams visible text (reasoning-stripped, 16-char holdback so partial
+  `<think>` tags never leak). The agent-mode-gate JSON (bare `{` or ` ``` `
+  fence at reply start) is HELD back from the stream and replaced by the
+  confirmation card; ordinary fenced code replies stream normally.
+- **Agent mode** (`PlannerAgent._create_plan_streaming`): the create_plan
+  tool-call ARGS stream through `PlanArgsScanner` (plan_stream.py), which
+  incrementally extracts the `message` field (first in PlanOutput schema) →
+  the intro reply lands while title/goal/steps are still generating. Memory
+  mutates only after the plan validates; any failure falls back to the
+  blocking planner (mid-stream failure closes the live bubble with the
+  partial text; the final MessageEvent carries the same `message_id` so the
+  client replaces it in place).
+- GOTCHA: the streaming planner MUST set `self._output_tool = CREATE_PLAN_TOOL`
+  (mirrors BaseAgent.execute) — otherwise tools goes out empty with
+  tool_choice="required" and NIM 400s.
+- Marker in backend log on success: `Planner streamed plan: <title>`;
+  on fallback: `Streaming create_plan failed` (grep these after deploys).
 
 Restore sandbox Chrome (CDP :8222) when browser screenshots break
 (verified 2026-11-30). Symptom: every browser tool completes with
