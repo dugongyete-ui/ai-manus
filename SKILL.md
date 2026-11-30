@@ -476,22 +476,41 @@ cd /tmp/ai-manus-deploy && git add .env && git commit -m "sync env" && git push
 ---
 
 ## 7. PRODUCTION FRONTEND ON VERCEL (backend stays on InstaBox)
-- Live URL: **https://dzeck-ai.vercel.app** (project `dzeck-ai`, account `dzakiart19`,
-  project id `prj_GNTxqpEUyXsrWZibtQuAdwnJQs24`, linked in `frontend/.vercel/project.json`).
-- VERCEL_TOKEN: stored server-side at `/home/sync/vercel.token` (GitHub Push Protection
-  blocks raw tokens in the repo — never commit it)
-- Env var already set on the project (all targets): `VITE_API_URL=https://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech`
-  → SPA calls the backend cross-origin (CORS `allow_origin_regex=".*"` + credentials in
-  `backend/app/main.py`; WS auth via `?token=` in `buildWsUrl`, `src/api/client.ts`).
-- SPA fallback via `frontend/vercel.json` rewrite; `frontend/.vercelignore` excludes
-  node_modules/dist. Verified working: login, session list, chat history, live WS chat.
-- Redeploy after frontend changes:
+- Live URL: **https://dzeck-ai.vercel.app** — belongs to Vercel project
+  **`dzeck-ai`** (`prj_GNTxqpEUyXsrWZibtQuAdwnJQs24`). CORRECTED 2026-11-30:
+  earlier notes claimed project `dzeck-ai` == `frontend` — wrong. There are
+  THREE relevant projects: `dzeck-ai` (the real production site),
+  `dzeck` (python-template copy, has dzeck.vercel.app, DO NOT deploy there),
+  and `frontend` (a PHANTOM project created by an accidental CLI link in
+  `frontend/.vercel/project.json` — deploys there go nowhere visible).
+- Deploy (from REPO ROOT, not frontend/):
 ```bash
-cd /home/z/ai-manus/frontend && VERCEL_TOKEN=vcp_... bunx vercel --prod --token "$VERCEL_TOKEN"
-# or: bash scripts/deploy-vercel.sh --prod   (builds locally with VITE_API_URL first)
+cd /home/z/ai-manus
+VERCEL_TOKEN=$(cat /home/sync/vercel.token)
+bunx vercel --prod --yes --token "$VERCEL_TOKEN"
 ```
-
----
+  - Repo root is linked to `dzeck-ai` (`.vercel/project.json`); project has
+    `rootDirectory: frontend`, framework vite, `VITE_API_URL` env set
+    (all targets). Vercel builds `frontend/` remotely.
+  - Root `.vercelignore` excludes `backend/.venv`, node_modules, logs, dist.
+  - `frontend/.vercel/project.json` still points at phantom project
+    `frontend` — do NOT run `vercel` from `frontend/`.
+- Deployment Protection (SSO) is ON: direct `*.vercel.app` deployment URLs
+  redirect to vercel.com SSO. The production domains (dzeck-ai.vercel.app,
+  dzeck.vercel.app) are public. Verify prod content via the domain, not the
+  deployment URL.
+- GitHub auto-deploy on push STALLED after commit 0d0608b (04:55) — pushes
+  after that did not trigger `dzeck-ai` builds. Until the integration is
+  re-checked in the Vercel dashboard, deploy manually via the CLI command
+  above after every push.
+- Verify the live bundle actually changed (cache-bust + hash compare):
+```bash
+curl -s "https://dzeck-ai.vercel.app/?cb=$(date +%s)" | grep -oE 'index-[a-f0-9]+\.js'
+ls frontend/dist/assets | grep -E "^index-"   # hashes must match
+```
+- SPA fallback via `frontend/vercel.json` rewrite; WS auth via `?token=` in
+  `buildWsUrl`, `src/api/client.ts`. Verified working: login, session list,
+  chat history, live WS chat, mobile layout (fixed header/input).
 
 ## 8. CODE MAP (where things live)
 - `backend/app/main.py` — FastAPI lifespan (Mongo → Beanie → Redis)

@@ -31,7 +31,7 @@ fi
 
 VITE_API_URL="$BACKEND_PUBLIC" bun run build
 
-echo "==> Deploying to Vercel (VITE_API_URL=$VITE_API_URL)"
+echo "==> Deploying to Vercel (VITE_API_URL=${VITE_API_URL:-$BACKEND_PUBLIC})"
 if [ -n "${VERCEL_TOKEN:-}" ]; then
   if [ "${1:-}" = "--prod" ]; then
     vercel --prod --token "$VERCEL_TOKEN" --yes
