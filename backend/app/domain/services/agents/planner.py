@@ -211,9 +211,14 @@ class PlannerAgent(BaseAgent):
             if output is None:
                 raise _PlanStreamError("planner did not submit create_plan")
             plan = Plan.model_validate(output.model_dump())
-            # The user already read the streamed intro — make it authoritative
-            # so the final MessageEvent replaces the live bubble in place.
-            if intro_text.strip():
+            # The streamed intro was produced from a LIGHT context (recap only,
+            # no planner memory) while the plan call saw the full memory. For
+            # step-less conversational plans the plan message IS the final
+            # answer, so the full-context version wins: letting the intro
+            # overwrite it made follow-up questions get answered from stale
+            # context (e.g. a name recall replied with an older name).
+            # For real work plans the intro stays the conversational preamble.
+            if intro_text.strip() and plan.steps:
                 plan.message = intro_text.strip()
             self.stream_message_id = intro_id
             logger.info(f"Planner created plan: {output.title}")
@@ -231,12 +236,19 @@ class PlannerAgent(BaseAgent):
         message: Message,
         prior_context: Optional[str],
     ) -> List[LLMMessage]:
-        """Messages for the streaming intro call (read-only memory snapshot)."""
+        """Messages for the streaming intro call (read-only memory snapshot).
+
+        Includes the planner memory so the intro sees exactly what the plan
+        call sees. With only the recap, the intro could answer from stale
+        context and its text used to overwrite the (correct) plan message.
+        """
         intro_request = (
             "Write the first reply to the user's latest message below. One to "
             "three natural sentences: show you understood the goal and say what "
             "you will do. If the request is pure conversation, this reply IS "
-            "the complete answer — answer it fully and naturally."
+            "the complete answer — answer it fully and naturally. Ground every "
+            "fact in the conversation history — when several exchanges look "
+            "similar, the LAST one reflects the current state."
         )
         if prior_context:
             intro_request += (
@@ -247,8 +259,11 @@ class PlannerAgent(BaseAgent):
                 "already done, and never re-collect information already gathered."
             )
         intro_request += f"\n\nUser message:\n{message.message}"
+        # Read-only snapshot of the planner memory: same information basis as
+        # the parallel plan submission call (do NOT mutate memory here).
         return [
             LLMMessage(role=Role.SYSTEM, content=self._intro_system_prompt()),
+            *list(self.memory.get_messages()),
             LLMMessage.user(intro_request),
         ]
 

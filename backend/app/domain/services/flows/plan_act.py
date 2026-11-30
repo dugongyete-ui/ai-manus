@@ -252,12 +252,26 @@ class PlanActFlow(BaseFlow):
         messages, plan outcomes, and the assistant's delivered results from
         session events — enough to plan follow-ups like "turn that summary
         into a .md file" without re-collecting anything.
+
+        The CURRENT request is excluded by position (the last user message
+        event), never by text equality: skipping every user message with the
+        same text would orphan earlier identical questions and leave their
+        assistant replies unpaired, which read like answers to the wrong
+        question (e.g. an older name recall leaking into a newer one).
         """
         if not session:
             return ""
+        events = list(getattr(session, "events", None) or [])
+        # Index of the last user message event == the current request.
+        current_idx = None
+        for idx in range(len(events) - 1, -1, -1):
+            event = events[idx]
+            if getattr(event, "type", None) == "message" and getattr(event, "role", "") == "user":
+                current_idx = idx
+                break
         lines: list[str] = []
         pending_plan: Optional[dict] = None
-        for event in (getattr(session, "events", None) or []):
+        for pos, event in enumerate(events):
             etype = getattr(event, "type", None)
             if etype == "message":
                 role = getattr(event, "role", "")
@@ -265,7 +279,7 @@ class PlanActFlow(BaseFlow):
                 if not text:
                     continue
                 if role == "user":
-                    if text == (current.message or "").strip():
+                    if pos == current_idx:
                         continue  # the current request is passed separately
                     lines.append(f"user: {self._clip(text)}")
                 elif role == "assistant" and text:

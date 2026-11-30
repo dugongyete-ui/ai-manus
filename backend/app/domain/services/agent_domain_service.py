@@ -183,7 +183,16 @@ class AgentDomainService:
                 await self._session_repository.update_unread_message_count(session_id, 0)
                 yield event
                 if isinstance(event, DoneEvent):
-                    break
+                    # Only end the stream when this Done really closes the
+                    # session: another message may already be queued behind
+                    # this turn (or this Done may belong to the PREVIOUS turn
+                    # if our message was queued mid-turn). Breaking on the
+                    # first Done made the queued message's reply stream into
+                    # a closed generator — the client never received it and
+                    # stayed on "Thinking" forever.
+                    if await task.input_stream.is_empty() and await task.is_done():
+                        break
+                    continue
                 if isinstance(event, ErrorEvent):
                     # Non-fatal: keep the stream open so transient errors
                     # (e.g. sandbox hiccups) don't kill the whole chat. The
