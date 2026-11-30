@@ -39,7 +39,7 @@ async def main():
         sid = r.json()["data"]["session_id"]
         print("session:", sid)
 
-    ws_url = f"wss://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech/ws/chat?token={token}"
+    ws_url = f"wss://9222-agrce4iuwsiqzatqqkfnsz7era.instabox.tech/api/v1/ws/chat?token={token}"
     events = []
     async with websockets.connect(
         ws_url,

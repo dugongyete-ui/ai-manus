@@ -311,6 +311,29 @@ requests → plan → tools → verified delivery. Key mechanics (commit
   `wc -l && cat`, reads real output (explained `wc -l` = 2 trailing-newline
   nuance), zero duplicate commands. Keep this enrichment — do not revert
   to raw sandbox results.
+- Z.AI-STYLE STRUCTURED FULL-STACK FLOW (commit `0f88944`, verified 2026-11-30
+  via `scripts/e2e_fullstack_test.py` — 7-phase plan, Express todo app built,
+  verified IN BROWSER at localhost:3000, delivered as todo-app.zip):
+  - Planner prompt: full-stack signature phase shape (scaffold → implement →
+    build&run → BROWSER visual verify → package deliverable); meaningful
+    plan titles in user language (`PlanOutput.title` — old versions
+    produced generic "Task").
+  - Executor prompt: "WEBSITES & FULL-STACK WORK" — server started +
+    navigated in browser; shell-only is NOT website verification; deliverable
+    format matching (.zip projects, real .pdf/.docx via scripts, summary .md
+    research); summarize-time packaging checklist.
+  - Attachment sync hardening (`agent_task_runner._sync_file_to_storage`):
+    download retry + sibling glob recovery via `/file/find` — sandbox API has
+    NO `/file/exists` or `/file/list` endpoints (only read/write/replace/
+    search/find/upload/download); a wrong attachment path used to silently
+    drop the deliverable.
+- **WS PATH GOTCHA (cost 40-min debug)**: chat WS endpoint is
+  `/api/v1/ws/chat` (router prefix!), NOT `/ws/chat` — a bare `/ws/chat`
+  upgrade 403s ("connection rejected") with NO auth-failed log line, because
+  uvicorn's websockets impl rejects unmatched routes before the handler.
+  Same for `/api/v1/ws/sessions`. Test scripts must use the prefixed path
+  and auth via `?token=` (resolve_ws_user fallback) — Authorization/Cookie
+  headers also work.
 - Skill sync is fingerprint-cached per user (`_sync_fingerprints`); expect
   "Synced N skill package(s)" only when the skill set actually changed.
 
