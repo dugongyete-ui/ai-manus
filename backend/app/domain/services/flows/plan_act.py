@@ -1,10 +1,12 @@
+import asyncio
 import logging
 from enum import Enum
-from typing import AsyncGenerator, Optional
+from typing import AsyncGenerator, Awaitable, Callable, Optional
 
+from app.core.text_clean import clean_ai_text
 from app.domain.external.browser import Browser
 from app.domain.external.llm import LLM
-from app.domain.external.sandbox import Sandbox
+from app.domain.external.sandbox import Sandbox, SandboxUnavailableError
 from app.domain.external.search import SearchEngine
 from app.domain.models.event import (
     BaseEvent,
@@ -13,8 +15,11 @@ from app.domain.models.event import (
     PlanEvent,
     PlanStatus,
     TitleEvent,
+    ToolEvent,
+    ToolStatus,
     WaitEvent,
 )
+from app.domain.models.file import FileInfo
 from app.domain.models.message import Message
 from app.domain.models.plan import ExecutionStatus, Step
 from app.domain.models.session import SessionStatus
@@ -25,7 +30,6 @@ from app.domain.services.agents.execution import ExecutionAgent
 from app.domain.services.agents.planner import PlannerAgent
 from app.domain.services.flows.base import BaseFlow
 from app.domain.services.plan_progress import mark_first_step_running
-from app.domain.services.prompts.execution import can_skip_summarize
 from app.domain.services.tools.browser import BrowserToolkit
 from app.domain.services.tools.file import FileToolkit
 from app.domain.services.tools.mcp import MCPToolkit
@@ -35,6 +39,41 @@ from app.domain.services.tools.shell import ShellToolkit
 from app.domain.services.tools.skill import SkillToolkit
 
 logger = logging.getLogger(__name__)
+
+# Toolkits that count as real step work (not chat notify/ask).
+_WORK_TOOLKITS = frozenset({"shell", "file", "browser", "search", "mcp", "skill"})
+
+# Total time the flow waits for the sandbox to come back before giving up on
+# the current turn (the probe itself keeps retrying inside ensure_sandbox).
+_COMPUTER_READY_BUDGET_SECONDS = 90.0
+
+
+def _computer_down_notice(language: str) -> str:
+    lang = (language or "en").lower()
+    if lang.startswith("id"):
+        return (
+            "Komputer tempat saya bekerja sedang tidak bisa saya hubungi — "
+            "saya coba sambungkan ulang secara otomatis dulu."
+        )
+    return (
+        "The computer I work on is not reachable right now — I'm reconnecting "
+        "to it automatically."
+    )
+
+
+def _computer_down_final(language: str) -> str:
+    lang = (language or "en").lower()
+    if lang.startswith("id"):
+        return (
+            "Saya belum berhasil tersambung ke komputer kerja setelah beberapa "
+            "percobaan. Kirim pesan apa saja nanti dan saya akan langsung "
+            "mencoba tersambung ulang, lalu melanjutkan tugas ini dari titik terakhir."
+        )
+    return (
+        "I couldn't reach the work computer after several attempts. Send any "
+        "message later and I'll reconnect immediately and continue this task "
+        "from where it left off."
+    )
 
 
 class AgentStatus(str, Enum):
@@ -74,6 +113,7 @@ class PlanActFlow(BaseFlow):
         llm: LLM,
         search_engine: Optional[SearchEngine] = None,
         project_repository: Optional[ProjectRepository] = None,
+        ensure_ready: Optional[Callable[[], Awaitable[None]]] = None,
     ):
         self._agent_id = agent_id
         self._repository = agent_repository
@@ -81,10 +121,11 @@ class PlanActFlow(BaseFlow):
         self._session_repository = session_repository
         self._project_repository = project_repository
         self._llm = llm
-        self.status = AgentStatus.IDLE
-        self.plan = None
+        self._ensure_ready = ensure_ready
         self._done = False
         self._resume_waiting = False
+        self._last_step_used_work_tools = False
+        self._computer_ready = True
 
         self._skill_toolkit = SkillToolkit()
         tools = [
@@ -110,6 +151,8 @@ class PlanActFlow(BaseFlow):
             llm=self._llm,
             tools=tools,
         )
+        self.status = AgentStatus.IDLE
+        self.plan = None
 
     async def _apply_project_instruction(self, project_id: Optional[str]) -> None:
         instruction: Optional[str] = None
@@ -163,6 +206,38 @@ class PlanActFlow(BaseFlow):
     async def _sync_agent_prompts(self) -> None:
         await self.planner.sync_system_prompt()
         await self.executor.sync_system_prompt()
+
+    async def _wait_for_computer(
+        self, plan
+    ) -> AsyncGenerator[BaseEvent, bool]:
+        """Yield friendly notices while waiting for the sandbox; set ready flag.
+
+        Async generators cannot ``return`` a value, so the readiness outcome is
+        communicated through ``self._computer_ready``.
+        """
+        if not self._ensure_ready:
+            self._computer_ready = True
+            return
+        deadline = asyncio.get_event_loop().time() + _COMPUTER_READY_BUDGET_SECONDS
+        delay = 5.0
+        attempt = 0
+        while True:
+            try:
+                await self._ensure_ready()
+                self._computer_ready = True
+                return
+            except SandboxUnavailableError:
+                if attempt == 0:
+                    yield MessageEvent(
+                        role="assistant",
+                        message=_computer_down_notice(plan.language),
+                    )
+                if asyncio.get_event_loop().time() >= deadline:
+                    self._computer_ready = False
+                    return
+                await asyncio.sleep(delay)
+                delay = min(delay * 1.5, 15.0)
+                attempt += 1
 
     async def run(self, message: Message) -> AsyncGenerator[BaseEvent, None]:
         self._done = False
@@ -222,6 +297,8 @@ class PlanActFlow(BaseFlow):
                     yield event
 
                 if not self.plan or not self.plan.steps:
+                    # Planner answered conversationally (0 steps) — its message
+                    # above IS the reply; no executor, no tools, no summary.
                     self.status = AgentStatus.COMPLETED
                 else:
                     self.status = AgentStatus.EXECUTING
@@ -237,7 +314,28 @@ class PlanActFlow(BaseFlow):
                     self.status = AgentStatus.SUMMARIZING
                     continue
 
+                # Work steps need the sandbox computer. It was pre-warmed in
+                # the background when the message arrived; if it is down,
+                # keep retrying with a friendly notice instead of failing
+                # silently — InstaBox coming back mid-wait resumes the task.
+                self._computer_ready = True
+                async for readiness_event in self._wait_for_computer(self.plan):
+                    yield readiness_event
+                if not self._computer_ready:
+                    logger.warning(
+                        "Agent %s sandbox unreachable after budget — ending turn gracefully",
+                        self._agent_id,
+                    )
+                    yield MessageEvent(
+                        role="assistant",
+                        message=_computer_down_final(self.plan.language),
+                    )
+                    self._done = True
+                    yield DoneEvent()
+                    return
+
                 waited = False
+                self._last_step_used_work_tools = False
                 if self._resume_waiting:
                     self._resume_waiting = False
                     events = self.executor.resume_step(self.plan, step)
@@ -245,6 +343,12 @@ class PlanActFlow(BaseFlow):
                     events = self.executor.execute_step(self.plan, step, message)
 
                 async for event in events:
+                    if isinstance(event, ToolEvent):
+                        if (
+                            event.status == ToolStatus.CALLING
+                            and event.tool_name in _WORK_TOOLKITS
+                        ):
+                            self._last_step_used_work_tools = True
                     if isinstance(event, WaitEvent):
                         waited = True
                     yield event
@@ -275,11 +379,25 @@ class PlanActFlow(BaseFlow):
                 self.status = AgentStatus.EXECUTING
 
             elif self.status == AgentStatus.SUMMARIZING:
-                if can_skip_summarize(self.plan):
+                if self._can_skip_summarize():
                     logger.info(
-                        "Agent %s skipping summarize for single successful step",
+                        "Agent %s skipping summarize — single tool-free step "
+                        "already carries the final answer",
                         self._agent_id,
                     )
+                    only = self.plan.steps[0]
+                    final_message = clean_ai_text(
+                        (only.result or self.plan.message or "").strip()
+                    )
+                    if final_message:
+                        yield MessageEvent(
+                            role="assistant",
+                            message=final_message,
+                            attachments=[
+                                FileInfo(file_path=file_path)
+                                for file_path in (only.attachments or [])
+                            ],
+                        )
                     self.status = AgentStatus.COMPLETED
                     continue
                 async for event in self.executor.summarize():
@@ -295,6 +413,19 @@ class PlanActFlow(BaseFlow):
 
         self._done = True
         yield DoneEvent()
+
+    def _can_skip_summarize(self) -> bool:
+        """Single successful step that used no work tools: its result already
+        IS the final answer — a summarize round trip would only add latency
+        and duplicated text. Work steps (any shell/file/browser/search/mcp
+        use) still get the full detailed delivery."""
+        plan = self.plan
+        if not plan or len(plan.steps) != 1:
+            return False
+        only = plan.steps[0]
+        if only.status != ExecutionStatus.COMPLETED or not only.success:
+            return False
+        return not self._last_step_used_work_tools
 
     def is_done(self) -> bool:
         return self._done

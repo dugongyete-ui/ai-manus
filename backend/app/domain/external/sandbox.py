@@ -2,11 +2,27 @@ from typing import Any, Optional, Protocol, BinaryIO
 from app.domain.models.tool_result import ToolResult
 from app.domain.external.browser import Browser
 
+
+class SandboxUnavailableError(Exception):
+    """Raised when the sandbox machine cannot be reached or its services
+    never become ready. Callers should surface a friendly message and let a
+    later attempt (next user message / tool call) reconnect automatically."""
+
+
 class Sandbox(Protocol):
     """Sandbox service gateway interface"""
 
     async def ensure_sandbox(self) -> None:
         """Ensure sandbox is ready"""
+        ...
+
+    async def ensure_ready(self) -> None:
+        """Fast idempotent readiness gate.
+
+        Returns immediately when the sandbox was already probed ready;
+        raises :class:`SandboxUnavailableError` when the machine cannot be
+        reached after its retry budget.
+        """
         ...
     
     async def exec_command(

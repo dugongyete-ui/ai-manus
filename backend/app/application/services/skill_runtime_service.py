@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import re
 import shlex
@@ -19,6 +20,12 @@ logger = logging.getLogger(__name__)
 
 _SKILL_SYNC_SESSION_ID = "skill-sync"
 _SKILL_SYNC_EXEC_DIR = "/home/ubuntu"
+
+# Process-wide cache: user_id -> fingerprint of the last successfully synced
+# skill set. Re-writing every enabled skill package to the sandbox on EVERY
+# message cost dozens of sequential HTTP round trips before the first LLM
+# token; the fingerprint lets unchanged sets skip the whole sync.
+_sync_fingerprints: dict[str, str] = {}
 
 
 class SkillRuntimeService:
@@ -50,9 +57,17 @@ class SkillRuntimeService:
     async def sync_enabled_skills_to_sandbox(self, user_id: str, sandbox) -> int:
         """L3: write enabled skill packages under /home/ubuntu/skills/{name}/.
 
-        Returns the number of skills written.
+        Returns the number of skills written. Skips entirely when the enabled
+        skill set (names, updates, package hashes, bodies) is unchanged since
+        the last successful sync for this user.
         """
         skills = await self._skill_service.list_enabled_skills(user_id)
+        fingerprint = "|".join(
+            sorted(self._skill_fingerprint(skill) for skill in skills)
+        )
+        if _sync_fingerprints.get(user_id) == fingerprint:
+            return 0
+
         enabled_names = {skill.name for skill in skills}
         written = 0
         for skill in skills:
@@ -67,6 +82,10 @@ class SkillRuntimeService:
                     skill.name,
                 )
         await self._remove_disabled_skill_dirs(sandbox, enabled_names)
+        if written == len(skills):
+            # Full success — remember it; any partial failure retries on the
+            # next message.
+            _sync_fingerprints[user_id] = fingerprint
         if written:
             logger.info(
                 "Synced %s skill package(s) to sandbox for user %s",
@@ -74,6 +93,21 @@ class SkillRuntimeService:
                 user_id,
             )
         return written
+
+    @staticmethod
+    def _skill_fingerprint(skill: Skill) -> str:
+        """Cheap change detector for one skill's synced content."""
+        updated = ""
+        if skill.updated_at:
+            updated = skill.updated_at.isoformat()
+        body_hash = (
+            hashlib.sha1((skill.body or "").encode("utf-8")).hexdigest()[:12]
+            if skill.body
+            else ""
+        )
+        return (
+            f"{skill.name}|{updated}|{skill.package_sha256 or ''}|{body_hash}"
+        )
 
     @staticmethod
     async def _delete_tree(sandbox, path: str) -> None:

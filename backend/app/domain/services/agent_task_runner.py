@@ -126,6 +126,10 @@ class AgentTaskRunner(TaskRunner):
         self._skill_runtime_service = skill_runtime_service
         self._llm = llm
         self._mcp_tool = MCPToolkit()
+        # Background sandbox prewarm: connect + MCP + skill sync runs while
+        # the planner LLM call is already streaming, instead of blocking the
+        # first message behind potentially slow InstaBox round trips.
+        self._prewarm_task: Optional[asyncio.Task] = None
         self._flow = PlanActFlow(
             self._agent_id,
             self._repository,
@@ -137,6 +141,7 @@ class AgentTaskRunner(TaskRunner):
             self._llm,
             self._search_engine,
             project_repository=self._project_repository,
+            ensure_ready=self._ensure_sandbox_ready,
         )
         # Snapshot file contents before mutating file tools (for Diff/Original views).
         self._file_old_by_call: Dict[str, str] = {}
@@ -324,6 +329,50 @@ class AgentTaskRunner(TaskRunner):
         except Exception as e:
             logger.exception(f"Agent {self._agent_id} failed to generate tool content: {e}")
 
+    async def _prewarm_sandbox(self) -> None:
+        """Connect sandbox, init MCP and sync skills — off the critical path."""
+        if not self._sandbox:
+            return
+        await self._sandbox.ensure_sandbox()
+        await self._mcp_tool.initialized(await self._mcp_repository.get_mcp_config())
+        if self._skill_runtime_service:
+            await self._skill_runtime_service.sync_enabled_skills_to_sandbox(
+                self._user_id, self._sandbox
+            )
+
+    def _start_prewarm(self) -> None:
+        if self._prewarm_task is not None and not self._prewarm_task.done():
+            return
+        task = asyncio.create_task(self._prewarm_sandbox())
+        task.add_done_callback(self._consume_prewarm_error)
+        self._prewarm_task = task
+
+    @staticmethod
+    def _consume_prewarm_error(task: asyncio.Task) -> None:
+        """Log prewarm failures so un-awaited background tasks stay quiet."""
+        if task.cancelled():
+            return
+        exc = task.exception()
+        if exc:
+            logger.warning("Sandbox prewarm failed: %s", exc)
+
+    async def _ensure_sandbox_ready(self) -> None:
+        """Awaitable gate used by the flow before executing work steps.
+
+        Waits for the background prewarm (restarting it when a previous
+        attempt failed, so a later retry actually reconnects). Raises
+        SandboxUnavailableError when InstaBox stays unreachable.
+        """
+        if not self._sandbox:
+            return
+        if self._prewarm_task is not None and self._prewarm_task.done():
+            # Preserve a successful prewarm's zero-cost replay (ensure_ready
+            # is cached) while letting a failed one be retried.
+            self._prewarm_task = None
+        if self._prewarm_task is None:
+            self._prewarm_task = asyncio.create_task(self._prewarm_sandbox())
+        await asyncio.shield(self._prewarm_task)
+
     async def run(self, task: Task) -> None:
         """Process agent's message queue and run the agent's flow"""
         try:
@@ -334,12 +383,9 @@ class AgentTaskRunner(TaskRunner):
                 is_chat = bool(session and session.task_mode == TaskMode.CHAT)
 
                 if not is_chat:
-                    await self._sandbox.ensure_sandbox()
-                    await self._mcp_tool.initialized(await self._mcp_repository.get_mcp_config())
-                    if self._skill_runtime_service:
-                        await self._skill_runtime_service.sync_enabled_skills_to_sandbox(
-                            self._user_id, self._sandbox
-                        )
+                    # Non-blocking: sandbox/MCP/skills connect in the
+                    # background; work steps await readiness via the flow.
+                    self._start_prewarm()
 
                 event = await self._pop_event(task)
                 message = ""
@@ -596,7 +642,11 @@ class AgentTaskRunner(TaskRunner):
     async def destroy(self) -> None:
         """Destroy the task and release resources"""
         logger.info("Starting to destroy agent task")
-        
+
+        # Stop any in-flight sandbox prewarm before tearing down the sandbox.
+        if self._prewarm_task and not self._prewarm_task.done():
+            self._prewarm_task.cancel()
+
         # Destroy sandbox environment
         if self._sandbox:
             logger.debug(f"Destroying Agent {self._agent_id}'s sandbox environment")

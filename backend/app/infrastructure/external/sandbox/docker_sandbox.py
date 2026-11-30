@@ -9,7 +9,7 @@ import io
 from async_lru import alru_cache
 from app.core.config import get_settings
 from app.domain.models.tool_result import ToolResult
-from app.domain.external.sandbox import Sandbox
+from app.domain.external.sandbox import Sandbox, SandboxUnavailableError
 from app.infrastructure.external.browser.browser_use_browser import BrowserUseBrowser
 from app.infrastructure.external.browser.playwright_browser import PlaywrightBrowser
 from app.domain.external.browser import Browser
@@ -29,7 +29,14 @@ class DockerSandbox(Sandbox):
         gateway mode, e.g. instabox TLS tunnels).
         """
         settings = get_settings()
-        self.client = httpx.AsyncClient(timeout=600)
+        # Long read timeout for long-running shell waits, but a short connect
+        # timeout so an unreachable gateway fails fast instead of hanging.
+        self.client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+        # Separate short-timeout client for readiness probes — never block a
+        # reconnect on a slow main request.
+        self._probe_client = httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=5.0))
+        self._ready = False
+        self._ready_lock = asyncio.Lock()
         self.ip = ip
         if self.ip and self.ip.startswith(("http://", "https://")):
             self.base_url = self.ip.rstrip("/")
@@ -147,13 +154,33 @@ class DockerSandbox(Sandbox):
         except Exception as e:
             raise Exception(f"Failed to create Docker sandbox: {str(e)}")
 
+    async def ensure_ready(self) -> None:
+        """Fast idempotent readiness gate (see Sandbox protocol).
+
+        Success is cached so subsequent calls in the same process are
+        zero-cost. Raises :class:`SandboxUnavailableError` when the machine
+        stays unreachable beyond its probe budget.
+        """
+        if self._ready:
+            return
+        async with self._ready_lock:
+            if self._ready:
+                return
+            await self.ensure_sandbox()
+            self._ready = True
+
     async def ensure_sandbox(self) -> None:
-        """Ensure sandbox is ready by checking that all services are RUNNING"""
+        """Ensure sandbox services are ready; raise SandboxUnavailableError when unreachable.
+
+        Previously this looped 30x2s silently and never raised, so a dead
+        gateway cost 60s per task and failures surfaced much later as opaque
+        tool errors. It now has a bounded probe budget and reports honestly.
+        """
         # Remote gateway mode: make sure the persistent home is reachable at
         # the canonical /home/ubuntu path (rootfs resets on machine reboot).
         if self._is_remote_gateway:
             try:
-                await self.client.post(
+                await self._probe_client.post(
                     f"{self.base_url}/api/v1/shell/exec",
                     json={
                         "id": f"init-{uuid.uuid4().hex[:8]}",
@@ -167,78 +194,119 @@ class DockerSandbox(Sandbox):
             except Exception as e:
                 logger.warning("Remote sandbox init step failed: %s", e)
 
-        max_retries = 30  # Maximum number of retries
+        max_retries = 15  # Probe attempts (~30s worst case per ensure cycle)
         retry_interval = 2  # Seconds between retries
+        last_error = "unreachable"
 
         for attempt in range(max_retries):
             try:
-                response = await self.client.get(f"{self.base_url}/api/v1/supervisor/status")
-                response.raise_for_status()
-                
-                # Parse response as ToolResult
-                tool_result = ToolResult(**response.json())
-                
-                if not tool_result.success:
-                    logger.warning(f"Supervisor status check failed: {tool_result.message}")
-                    await asyncio.sleep(retry_interval)
-                    continue
-                
-                services = tool_result.data or []
-                if not services:
-                    logger.warning("No services found in supervisor status")
-                    await asyncio.sleep(retry_interval)
-                    continue
-                
-                # Check if all services are RUNNING
-                # socat (public CDP forwarder 9222->8222) is optional: the
-                # instabox-local backend talks to Chrome directly on 8222, so
-                # it may be intentionally stopped.
-                all_running = True
-                non_running_services = []
-                
-                for service in services:
-                    service_name = service.get("name", "unknown")
-                    state_name = service.get("statename", "")
-                    if service_name == "socat":
-                        continue
-                    
-                    if state_name != "RUNNING":
-                        all_running = False
-                        non_running_services.append(f"{service_name}({state_name})")
-                
-                if all_running:
-                    logger.info(f"All {len(services)} services are RUNNING - sandbox is ready")
-                    return  # Success - all services are running
-                else:
-                    logger.info(f"Waiting for services to start... Non-running: {', '.join(non_running_services)} (attempt {attempt + 1}/{max_retries})")
-                    await asyncio.sleep(retry_interval)
-                    
-            except Exception as e:
+                response = await self._probe_client.get(f"{self.base_url}/api/v1/supervisor/status")
+
                 # Remote gateways (e.g. instabox) may run an older sandbox
                 # service without the supervisor status route. The sandbox
-                # itself is already up in that deployment — waiting 30
-                # retries (60s) per task is pure latency, so treat 404 as
+                # itself is already up in that deployment — treat 404 as
                 # "sandbox ready" and continue immediately.
-                status_code = getattr(getattr(e, "response", None), "status_code", None)
-                if status_code == 404:
+                if response.status_code == 404:
                     logger.info(
                         "Supervisor status endpoint unavailable (%s) — "
                         "treating remote sandbox as ready",
                         self.base_url,
                     )
                     return
-                logger.warning(f"Failed to check supervisor status (attempt {attempt + 1}/{max_retries}): {str(e)}")
+
+                response.raise_for_status()
+
+                # Parse response as ToolResult
+                tool_result = ToolResult(**response.json())
+
+                if not tool_result.success:
+                    last_error = tool_result.message or "supervisor check failed"
+                    logger.warning(f"Supervisor status check failed: {last_error}")
+                    await asyncio.sleep(retry_interval)
+                    continue
+
+                services = tool_result.data or []
+                if not services:
+                    last_error = "no services in supervisor status"
+                    logger.warning("No services found in supervisor status")
+                    await asyncio.sleep(retry_interval)
+                    continue
+
+                # Check if all services are RUNNING
+                # socat (public CDP forwarder 9222->8222) is optional: the
+                # instabox-local backend talks to Chrome directly on 8222, so
+                # it may be intentionally stopped.
+                all_running = True
+                non_running_services = []
+
+                for service in services:
+                    service_name = service.get("name", "unknown")
+                    state_name = service.get("statename", "")
+                    if service_name == "socat":
+                        continue
+
+                    if state_name != "RUNNING":
+                        all_running = False
+                        non_running_services.append(f"{service_name}({state_name})")
+
+                if all_running:
+                    logger.info(f"All {len(services)} services are RUNNING - sandbox is ready")
+                    return  # Success - all services are running
+
+                last_error = f"services not running: {', '.join(non_running_services)}"
+                logger.info(
+                    "Waiting for services to start... Non-running: %s (attempt %s/%s)",
+                    ", ".join(non_running_services),
+                    attempt + 1,
+                    max_retries,
+                )
                 await asyncio.sleep(retry_interval)
-        
-        # If we reach here, we've exhausted all retries
-        error_message = f"Sandbox services failed to start after {max_retries} attempts ({max_retries * retry_interval} seconds)"
-        logger.error(error_message)
-        # TODO: find a way to handle this
-        #raise Exception(error_message)
+
+            except Exception as e:
+                last_error = str(e)
+                logger.warning(
+                    "Failed to check supervisor status (attempt %s/%s): %s",
+                    attempt + 1,
+                    max_retries,
+                    last_error,
+                )
+                await asyncio.sleep(retry_interval)
+
+        # Bounded retries exhausted — report honestly so callers can retry
+        # with backoff / inform the user instead of failing opaquely later.
+        error_message = (
+            f"Sandbox services not ready after {max_retries} probe attempts: {last_error}"
+        )
+        logger.error("Sandbox %s unavailable: %s", self.base_url, error_message)
+        raise SandboxUnavailableError(error_message)
+
+    async def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
+        """HTTP request with transparent reconnect when the gateway blips.
+
+        A dropped connection (InstaBox restart, network flap) marks the
+        sandbox not-ready, re-establishes readiness once, then retries the
+        request — so mid-task outages recover without failing the step.
+        """
+        try:
+            return await self.client.request(method, f"{self.base_url}{path}", **kwargs)
+        except httpx.TransportError as transport_error:
+            self._ready = False
+            logger.warning(
+                "Sandbox %s connection lost (%s) — reconnecting before retry",
+                self.base_url,
+                transport_error,
+            )
+            try:
+                await asyncio.wait_for(self.ensure_ready(), timeout=60)
+            except (SandboxUnavailableError, asyncio.TimeoutError) as e:
+                raise SandboxUnavailableError(
+                    f"Sandbox at {self.base_url} is unreachable: {e}"
+                ) from transport_error
+            return await self.client.request(method, f"{self.base_url}{path}", **kwargs)
 
     async def exec_command(self, session_id: str, exec_dir: str, command: str) -> ToolResult:
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/shell/exec",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/shell/exec",
             json={
                 "id": session_id,
                 "exec_dir": exec_dir,
@@ -248,8 +316,8 @@ class DockerSandbox(Sandbox):
         return ToolResult(**response.json())
 
     async def view_shell(self, session_id: str, console: bool = False) -> ToolResult:
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/shell/view",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/shell/view",
             json={
                 "id": session_id,
                 "console": console
@@ -258,8 +326,8 @@ class DockerSandbox(Sandbox):
         return ToolResult(**response.json())
 
     async def wait_for_process(self, session_id: str, seconds: Optional[int] = None) -> ToolResult:
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/shell/wait",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/shell/wait",
             json={
                 "id": session_id,
                 "seconds": seconds
@@ -268,8 +336,8 @@ class DockerSandbox(Sandbox):
         return ToolResult(**response.json())
 
     async def write_to_process(self, session_id: str, input_text: str, press_enter: bool = True) -> ToolResult:
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/shell/write",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/shell/write",
             json={
                 "id": session_id,
                 "input": input_text,
@@ -279,8 +347,8 @@ class DockerSandbox(Sandbox):
         return ToolResult(**response.json())
 
     async def kill_process(self, session_id: str) -> ToolResult:
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/shell/kill",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/shell/kill",
             json={"id": session_id}
         )
         return ToolResult(**response.json())
@@ -301,8 +369,8 @@ class DockerSandbox(Sandbox):
         Returns:
             Result of write operation
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/write",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/write",
             json={
                 "file": file,
                 "content": content,
@@ -343,8 +411,8 @@ class DockerSandbox(Sandbox):
         }
         if max_length is not _UNSET:
             payload["max_length"] = max_length
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/read",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/read",
             json=payload,
         )
         return ToolResult(**response.json())
@@ -358,8 +426,8 @@ class DockerSandbox(Sandbox):
         Returns:
             Whether file exists
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/exists",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/exists",
             json={"path": path}
         )
         return ToolResult(**response.json())
@@ -373,8 +441,8 @@ class DockerSandbox(Sandbox):
         Returns:
             Result of delete operation
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/delete",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/delete",
             json={"path": path}
         )
         return ToolResult(**response.json())
@@ -388,8 +456,8 @@ class DockerSandbox(Sandbox):
         Returns:
             List of directory contents
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/list",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/list",
             json={"path": path}
         )
         return ToolResult(**response.json())
@@ -406,8 +474,8 @@ class DockerSandbox(Sandbox):
         Returns:
             Result of replace operation
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/replace",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/replace",
             json={
                 "file": file,
                 "old_str": old_str,
@@ -428,8 +496,8 @@ class DockerSandbox(Sandbox):
         Returns:
             Search results
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/search",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/search",
             json={
                 "file": file,
                 "regex": regex,
@@ -448,8 +516,8 @@ class DockerSandbox(Sandbox):
         Returns:
             List of found files
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/find",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/find",
             json={
                 "path": path,
                 "glob": glob_pattern
@@ -472,8 +540,8 @@ class DockerSandbox(Sandbox):
         files = {"file": (filename or "upload", file_data, "application/octet-stream")}
         data = {"path": path}
         
-        response = await self.client.post(
-            f"{self.base_url}/api/v1/file/upload",
+        response = await self._request(
+            "POST", f"{self.base_url}/api/v1/file/upload",
             files=files,
             data=data
         )
@@ -488,8 +556,8 @@ class DockerSandbox(Sandbox):
         Returns:
             File content as binary stream
         """
-        response = await self.client.get(
-            f"{self.base_url}/api/v1/file/download",
+        response = await self._request(
+            "GET", f"{self.base_url}/api/v1/file/download",
             params={"path": path}
         )
         response.raise_for_status()
@@ -501,6 +569,9 @@ class DockerSandbox(Sandbox):
     async def destroy(self) -> bool:
         """Destroy sandbox (Docker container; no-op in remote gateway mode)"""
         try:
+            self._ready = False
+            if self._probe_client:
+                await self._probe_client.aclose()
             if self.client:
                 await self.client.aclose()
             # Remote gateway sandboxes are shared persistent machines —
